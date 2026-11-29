@@ -3,7 +3,7 @@
 // pensionView() and the save functions.
 
 import {
-  buildParams, freeAt, freeCurve, freeMoney, goalOrder, lastPensionYear, monthAt, pensionStart, projectPension, resolveGoals, retirementYear,
+  buildParams, freeAt, freeCurve, freeMoney, goalOrder, goalsByYear, lastPensionYear, monthAt, pensionStart, projectPension, resolveGoals, retirementYear,
   simulate, startFromDate, stepOf, taxOf, today, type FreeMoney, type Goal, type Params, type Scenario, type SimResult,
   type GoalResult, type Holding, type Loan, type Slot, type Snapshot, type StartMonth, type WhatIf, loanMonths, netReturn,
   impliedReturn, type Deposit, GROUPS, type Grant, shortName, exposure, included, type Split,
@@ -21,7 +21,7 @@ import type { Rows } from '../model/parse';
 import type { Checklist } from '../sheets/validate';
 import { AuthError } from '../sheets/auth';
 import { get, isChecked, KEYS, markChecked, nickOf, remove, saveSheet, set } from '../storage';
-import { chartSvg } from './chart';
+import { chartSvg, yearBarsSvg } from './chart';
 import { docsUrl, handoverText, repoUrl } from '../docs';
 import handoverMd from '../../HANDOVER.md?raw';
 import type { AiSnapshot } from '../ai/context';
@@ -794,9 +794,23 @@ function goalsView(r: SimResult, goals: Goal[], liquidNow: number, reserve: numb
   const short = new Set(r.res.filter((z) => !z.ok && !z.g.loan).map((z) => z.g.series ?? z.g)).size;
   $('gsK').innerHTML = goals.length ? (short ? pill(false, t('nShort', { n: short })) : pill(true, t('allOn'))) : '';
   $('goals').innerHTML = o || `<div class="lbl">${t('nog')}</div>`;
+  goalYearsView(r);
   const np = pending.length;
   $('sv').hidden = !np;
   $('sv').textContent = np === 1 ? t('save1') : t('saveN', { n: np });
+}
+
+/** Goals by year (SPEC 12.34): what the goals need each year, as columns and a list. */
+function goalYearsView(r: SimResult): void {
+  const ys = goalsByYear(r.res);
+  $('gyD').hidden = !ys.length;
+  if (!ys.length) return;
+  const tot = ys.reduce((a, y) => a + y.ok + y.short, 0);
+  $('gyS').textContent = f(tot);
+  $('gyC').innerHTML = yearBarsSvg(ys, f);
+  $('gyL').innerHTML = ys.filter((y) => y.items.length).map((y) =>
+    `<div class="g"><div class="gh"><div><b>${y.year}</b><div class="lbl">${y.items.map((x) => esc(goalName(x.name, x.nameHe)) + ' ' + f(x.amount)).join(' · ')}</div></div>`
+    + `<div class="${y.short > 0 ? 'bad' : 'ok'}">${f(y.ok + y.short)}</div></div></div>`).join('');
 }
 
 function everyText(g: Goal): string {

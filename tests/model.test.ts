@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildParams, defaultWhatIf, goalStep, initialSlots, liquidPostTax, monthAt, parseGoals, parseHoldings,
-  parsePension, parseSettings, pensionTax, incomeTax, lastPensionYear, pensionStart, groupOf, netReturn, projectPension, resolveGoals, retirementYear, run, simulate,
+  parsePension, parseSettings, pensionTax, incomeTax, lastPensionYear, pensionStart, groupOf, goalsByYear, netReturn, projectPension, resolveGoals, retirementYear, run, simulate,
   stepOf, taxOf, today, type Goal, type Holding, type Params,
 } from '../src/model';
 import { goalsRows, holdingsRows, pensionRows, settingsRows } from './fixture';
@@ -266,6 +266,25 @@ describe('per-person pension age (SPEC 12.33)', () => {
 
   it('accepts the kids group', () => {
     expect(groupOf('kids', 'Savings plan')).toBe('kids');
+  });
+});
+
+describe('goals by year (SPEC 12.34)', () => {
+  it('sums occurrences by year, keeps empty years between, leaves out loans and retirement', () => {
+    const g = (o: Partial<Goal>): Goal => ({ name: 'x', amount: 0, year: 2030, month: 1, spend: true, retirement: false, ...o });
+    const res = [
+      { g: g({ name: 'A', amount: 100, year: 2030 }), k: 0, ok: true, short: 0, have: 100 },
+      { g: g({ name: 'B', amount: 50, year: 2030 }), k: 0, ok: false, short: 20, have: 30 },
+      { g: g({ name: 'C', amount: 70, year: 2032 }), k: 0, ok: true, short: 0, have: 70 },
+      { g: g({ name: 'R', amount: 999, year: 2031, retirement: true }), k: 0, ok: true, short: 0, have: 0 },
+      { g: g({ name: 'L', amount: 999, year: 2031, loan: {} as never }), k: 0, ok: true, short: 0, have: 0 },
+    ];
+    const ys = goalsByYear(res);
+    expect(ys.map((y) => y.year)).toEqual([2030, 2031, 2032]);
+    expect(ys[0]).toMatchObject({ ok: 100, short: 50 });
+    expect(ys[1]).toMatchObject({ ok: 0, short: 0, items: [] });
+    expect(ys[2].items).toEqual([{ name: 'C', nameHe: undefined, amount: 70, ok: true }]);
+    expect(goalsByYear([])).toEqual([]);
   });
 });
 

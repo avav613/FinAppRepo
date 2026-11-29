@@ -129,6 +129,38 @@ export function expandGoals(goals: Goal[], endYear: number): Goal[] {
   return out;
 }
 
+/** One year of the "goals by year" chart (SPEC 12.34), in today's money. */
+export interface GoalYear {
+  year: number;
+  /** Goals due this year that are funded / short. */
+  ok: number;
+  short: number;
+  items: { name: string; nameHe?: string; amount: number; ok: boolean }[];
+}
+
+/**
+ * What the goals need each year: every goal occurrence (recurring ones once per
+ * time), summed by the year it is due. Loans and the early retirement allowance
+ * are left out. Years with nothing due between the first and last are kept (0).
+ */
+export function goalsByYear(res: GoalResult[]): GoalYear[] {
+  const by = new Map<number, GoalYear>();
+  for (const z of res) {
+    const g = z.g;
+    if (g.loan || g.retirement || !(g.amount > 0)) continue;
+    const y = by.get(g.year) ?? { year: g.year, ok: 0, short: 0, items: [] };
+    if (z.ok) y.ok += g.amount;
+    else y.short += g.amount;
+    y.items.push({ name: g.name, nameHe: g.nameHe, amount: g.amount, ok: z.ok });
+    by.set(g.year, y);
+  }
+  if (!by.size) return [];
+  const ys = [...by.keys()];
+  const out: GoalYear[] = [];
+  for (let y = Math.min(...ys); y <= Math.max(...ys); y++) out.push(by.get(y) ?? { year: y, ok: 0, short: 0, items: [] });
+  return out;
+}
+
 // ---------- loans ----------
 
 const loanGoals = new WeakMap<Loan, Goal>();

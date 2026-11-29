@@ -151,3 +151,6 @@ Tap **💬 Ask AI** (bottom corner) to ask questions in your own words, in Hebre
 
 
 **Two people, two pension ages.** In the Pension tab, the optional columns `birth_year`, `pension_start_age` and `tax_credit_points` give each fund its owner's own pension date and credit points (blank = Settings). Settings `birth_year` and `retirement_age` still set when the household retires early; the allowance runs until the last pension starts. For children's savings, use `group` = `kids` in Holdings (and usually `include_in_total` = 0): they get their own **Kids** section.
+
+
+**Goals by year.** Under the goals there is a column chart of what your goals need each year, in today's money: green is funded, red is short. Open **Year by year** to see which goals fall in each year.

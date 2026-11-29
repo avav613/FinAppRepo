@@ -2,7 +2,7 @@
 // (dot on the post-tax line plus a tick, green funded / red short) and a shaded
 // retirement band. Ported from the prototype's chart().
 
-import type { GoalResult } from '../model';
+import type { GoalResult, GoalYear } from '../model';
 
 export interface ChartInput {
   pts: [number, number, number][];
@@ -61,4 +61,30 @@ export function chartSvg(c: ChartInput): string {
     + `<path d="${line(P.map((p) => [p[0], p[2]]))}" fill="none" stroke="var(--ac)" stroke-width="2.5"/>`
     + `<path d="${line(c.free)}" fill="none" stroke="var(--free)" stroke-width="2.5"/>` + dots + '</svg>';
   return o;
+}
+
+/** Goals by year (SPEC 12.34): a column per year, green = funded, red = short. */
+export function yearBarsSvg(ys: GoalYear[], money: (v: number) => string): string {
+  const W = 340, H = 160, l = 38, rr = 6, tp = 8, b = 20;
+  const mxv = Math.max(...ys.map((y) => y.ok + y.short), 1);
+  const step = mxv > 500000 ? 250000 : mxv > 200000 ? 100000 : mxv > 50000 ? 25000 : 10000;
+  const mx = Math.ceil(mxv / step) * step;
+  const n = ys.length;
+  const bw = (W - l - rr) / n;
+  const Y = (v: number) => tp + (1 - v / mx) * (H - tp - b);
+  const K = (v: number) => (v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.round(v / 1000) + 'K');
+  let o = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  for (let v = 0; v <= mx; v += step) {
+    const y = Y(v);
+    o += `<line x1="${l}" x2="${W - rr}" y1="${y}" y2="${y}" stroke="var(--ln)"/><text x="${l - 4}" y="${y + 3}" font-size="9" text-anchor="end" fill="var(--mu)">${K(v)}</text>`;
+  }
+  const every = n > 24 ? 5 : n > 12 ? 2 : 1;
+  ys.forEach((y, i) => {
+    const x = l + i * bw + bw * 0.15, w = bw * 0.7;
+    const tip = `<title>${y.year}: ${money(y.ok + y.short)}</title>`;
+    if (y.ok > 0) o += `<rect x="${x.toFixed(1)}" y="${Y(y.ok).toFixed(1)}" width="${w.toFixed(1)}" height="${(Y(0) - Y(y.ok)).toFixed(1)}" fill="var(--ok)">${tip}</rect>`;
+    if (y.short > 0) o += `<rect x="${x.toFixed(1)}" y="${Y(y.ok + y.short).toFixed(1)}" width="${w.toFixed(1)}" height="${(Y(y.ok) - Y(y.ok + y.short)).toFixed(1)}" fill="var(--bad)">${tip}</rect>`;
+    if (i % every === 0) o += `<text x="${(l + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" font-size="9" text-anchor="middle" fill="var(--mu)">${String(y.year).slice(2)}</text>`;
+  });
+  return o + '</svg>';
 }

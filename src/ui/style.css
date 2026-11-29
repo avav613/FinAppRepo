@@ -390,3 +390,9 @@ dialog#dlg.tall { max-height: 92vh; }
 .abback { margin-top: 14px; width: 100%; }
 .hobtns { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .hobtns button { width: 100%; padding: 10px; }
+
+.gyr { margin-top: 10px; }
+.gyr svg { width: 100%; height: auto; display: block; margin: 4px 0; }
+.gyl summary { cursor: pointer; margin-top: 6px; }
+.gyr[open] > .hgrp > span:first-child::before { transform: rotate(90deg); }
+[dir=rtl] .gyr[open] > .hgrp > span:first-child::before { transform: rotate(-90deg); }

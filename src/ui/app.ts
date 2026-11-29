@@ -11,15 +11,18 @@ import {
 import { SheetsClient, SheetsError } from '../sheets/api';
 import { appendGoals, fromRows, loadSheet, MissingColumnError, saveDeposit, saveGrant, saveValue, saveReserve, saveRetirement, type LoadResult, type SheetData } from '../sheets/data';
 import { exampleOfficialRecords, exampleRows } from '../example';
+import { planImport, applyProposals, type ImportPlan, type Proposal } from '../import/proposals';
+import { parseDelta, type DeltaProduct } from '../import/delta';
 import { draftOf, planGoals, saveGoalsReview, changedFields, type GoalDraft } from '../sheets/goals';
 import { addHolding, defaultTax, formulaKeys, HOLDING_FIELDS, HOLDING_TYPES, removeHolding, saveHolding, type Field } from '../sheets/edit';
 import { applyOfficial, costParts, costTotal, fetchOfficial, fundIds, key as offKey, latest, lookupHoldings, lookupPension, dbFor } from '../official/gov';
 import type { Official } from '../model/types';
+import type { Rows } from '../model/parse';
 import type { Checklist } from '../sheets/validate';
 import { AuthError } from '../sheets/auth';
-import { get, isChecked, KEYS, markChecked, nickOf, saveSheet, set } from '../storage';
+import { get, isChecked, KEYS, markChecked, nickOf, remove, saveSheet, set } from '../storage';
 import { chartSvg } from './chart';
-import { docsUrl } from '../docs';
+import { docsUrl, repoUrl } from '../docs';
 import type { AiSnapshot } from '../ai/context';
 import guideEn from '../../docs/MANUAL.md?raw';
 import guideHe from '../../docs/MANUAL.he.md?raw';
@@ -222,12 +225,9 @@ function officialFor(d: SheetData): void {
     });
 }
 
+/** Holding groups start closed every time the app opens (v1.29: the open state is no longer remembered). */
 function openGroups(): Set<string> {
-  try {
-    return new Set(JSON.parse(get(KEYS.holdOpen) || '[]') as string[]);
-  } catch {
-    return new Set();
-  }
+  return new Set();
 }
 
 type OfcPeriod = 'avg5' | 'avg3' | 'ytd';
@@ -643,11 +643,10 @@ export function tmView(): void {
   $('hsT').textContent = t('hold') + ' (' + (rows.length + pens.length) + ')';
   $('hsK').textContent = k === 0 ? t('atToday') : dateAt(k, 'short');
   // One sub-section per group, in GROUPS order, then pension funds.
-  // Each group collapses on its own (closed by default; the choice is remembered).
-  // Take the open/closed state from the sections on screen (a toggle event may not have arrived yet).
+  // Each group collapses on its own: closed when the app opens, and kept as the user leaves it while it runs
+  // (taken from the sections on screen).
   const shown = document.querySelectorAll<HTMLDetailsElement>('#hl details.hgd');
   const open = shown.length ? new Set([...shown].filter((d) => d.open).map((d) => d.dataset.g!)) : openGroups();
-  if (shown.length) set(KEYS.holdOpen, JSON.stringify([...open]));
   const group = (g: string, name: string, n: number, sum: number, body: string) =>
     `<details class="hgd" data-g="${g}"${open.has(g) ? ' open' : ''}><summary class="hgrp"><span>${name} (${n})</span><span>${f(sum / infl)}</span></summary>${body}</details>`;
   let html = '';
@@ -871,6 +870,7 @@ const sec = (title: string) => `<div class="dsec">${title}</div>`;
 const yn = (b: boolean) => (b ? t('yes') : t('no'));
 
 export function openDialog(title: string, sub: string, body: string): void {
+  $('dlg').classList.remove('tall');
   $('dlgT').textContent = title;
   $('dlgB').innerHTML = (sub ? `<p class="dsub">${sub}</p>` : '') + body;
   const d = $<HTMLDialogElement>('dlg');
@@ -1337,15 +1337,68 @@ function inflationBar(): void {
 }
 
 /** "How it works": the basics in a few lines, with a link to the full guide in the current language. */
-export function showHelp(): void {
+/** How it works. `back` (from the About menu) adds a button back to it. */
+export function showHelp(back?: () => void): void {
   const li = (...k: Parameters<typeof t>[0][]) => `<ul class="hwl">${k.map((x) => `<li>${t(x)}</li>`).join('')}</ul>`;
-  const url = docsUrl(t('hwDoc'));
   const body = `<p class="dsub" style="font-size:14px;color:var(--tx)">${t('hwIntro')}</p>`
     + sec(t('hwFill')) + li('hw1', 'hw2', 'hw3', 'hw4')
     + sec(t('hwCalc')) + li('hw5', 'hw6', 'hw7')
     + sec(t('hwTip')) + li('hw10', 'hw8', 'hw9')
-    + (url ? `<a class="hwlink" href="${url}" target="_blank" rel="noopener">${t('hwGuide')} ›</a>` : '');
+    + (back ? `<button type="button" class="s abback" id="abBack">‹ ${t('abT')}</button>` : '');
   openDialog(t('hwT'), '', body);
+  if (back) $('abBack').addEventListener('click', back);
+}
+
+/** One entry of the About menu: a document, an action, or a link. */
+interface AboutItem {
+  icon: string;
+  title: Parameters<typeof t>[0];
+  sub: Parameters<typeof t>[0];
+  more: Parameters<typeof t>[0];
+  href?: string | null;
+  run?: () => void;
+}
+
+/**
+ * The About menu (top bar): how it works, the guides in the repository (in Hebrew where there is
+ * a Hebrew version), and feedback. Each entry has a line under it and a 🤔 with more.
+ */
+export function showAbout(o: { feedback: string | null; version: string }): void {
+  const he = document.documentElement.lang === 'he';
+  const again = () => showAbout(o);
+  const items: AboutItem[] = [
+    { icon: '💡', title: 'abHow', sub: 'abHowS', more: 'abHowM', run: () => showHelp(again) },
+    { icon: '🚀', title: 'abStart', sub: 'abStartS', more: 'abStartM', href: docsUrl(he ? 'START.he.md' : 'START.md') },
+    { icon: '📖', title: 'abGuide', sub: 'abGuideS', more: 'abGuideM', href: docsUrl(he ? 'MANUAL.he.md' : 'MANUAL.md') },
+    { icon: '🧾', title: 'abTax', sub: 'abTaxS', more: 'abTaxM', href: docsUrl(he ? 'TAXES.he.md' : 'TAXES.md') },
+    { icon: '📘', title: 'abReadme', sub: 'abReadmeS', more: 'abReadmeM', href: repoUrl(he ? 'README.he.md' : 'README.md') },
+    { icon: '🤝', title: 'abHand', sub: 'abHandS', more: 'abHandM', href: repoUrl('HANDOVER.md') },
+    { icon: '📐', title: 'abSpec', sub: 'abSpecS', more: 'abSpecM', href: docsUrl('SPEC.md') },
+    { icon: '✉️', title: 'abFb', sub: 'abFbS', more: 'abFbM', href: o.feedback },
+  ];
+  // Documents live in the repository the site is published from: off GitHub Pages they have no link.
+  const shown = items.filter((x) => x.run || x.href);
+  const hidden = items.length - shown.length;
+  const body = `<div class="ablist">`
+    + shown.map((x, i) => {
+      const inner = `<span class="abi" aria-hidden="true">${x.icon}</span><span class="abtx"><b>${t(x.title)}</b><span class="lbl">${t(x.sub)}</span></span>${x.href ? '<span class="abgo ext" aria-hidden="true">↗</span>' : '<span class="abgo" aria-hidden="true">›</span>'}`;
+      const main = x.href
+        ? `<a class="abmain" data-ab="${i}" href="${esc(x.href)}"${x.href.startsWith('mailto:') ? '' : ' target="_blank" rel="noopener"'}>${inner}</a>`
+        : `<button type="button" class="abmain" data-ab="${i}">${inner}</button>`;
+      return `<div class="abrow">${main}<button type="button" class="hq" data-abq="${i}" aria-expanded="false" aria-label="${esc(t('abMore'))}">🤔</button></div><div class="abmore" id="abm${i}" hidden>${t(x.more)}</div>`;
+    }).join('')
+    + `</div>`
+    + (hidden ? `<div class="dnote">${t('abOff')}</div>` : '')
+    + `<div class="abver">${t('title')} v${esc(o.version)}</div>`;
+  openDialog(t('abT'), '', body);
+  $('dlgB').querySelectorAll<HTMLButtonElement>('button[data-ab]').forEach((b) => b.addEventListener('click', () => shown[Number(b.dataset.ab)].run?.()));
+  $('dlgB').querySelectorAll<HTMLButtonElement>('[data-abq]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const m = $('abm' + b.dataset.abq);
+      m.hidden = !m.hidden;
+      b.setAttribute('aria-expanded', String(!m.hidden));
+    }),
+  );
 }
 
 /** The "?" next to the inflation switch: what it does, with examples at the current rate. */
@@ -1393,6 +1446,13 @@ export function initApp(d: AppDeps): void {
     panelHelp(b.dataset.help!);
   }, true);
   $('hAdd').addEventListener('click', () => holdingForm(null));
+  $('dlImp').addEventListener('click', () => $<HTMLInputElement>('dlFile').click());
+  $('dlFile').addEventListener('change', () => {
+    const fl = $<HTMLInputElement>('dlFile');
+    const files = [...(fl.files ?? [])];
+    fl.value = '';
+    if (files.length) void deltaImport(files);
+  });
   $('ofc').addEventListener('click', (e) => {
     const tg = e.target as Element;
     const b = tg.closest<HTMLElement>('[data-ofp]');
@@ -1415,15 +1475,8 @@ export function initApp(d: AppDeps): void {
       c.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }
   });
-  // Remember which holding groups are open (toggle does not bubble, so listen in the capture phase).
-  $('hl').addEventListener('toggle', (e) => {
-    const d = e.target as HTMLDetailsElement;
-    if (!d.classList?.contains('hgd')) return;
-    const s = openGroups();
-    if (d.open) s.add(d.dataset.g!);
-    else s.delete(d.dataset.g!);
-    set(KEYS.holdOpen, JSON.stringify([...s]));
-  }, true);
+  // Forget the open groups an older version remembered.
+  remove(KEYS.holdOpen);
   $('hl').addEventListener('click', (e) => {
     const r = rowTap(e);
     if (r?.dataset.h) holdingDetails(holdRows[parseInt(r.dataset.h, 10)]);
@@ -1696,3 +1749,249 @@ async function rvWrite(): Promise<void> {
     inp('rvWrite').disabled = false;
   }
 }
+
+// ---------- Delta report import (SPEC v1.28) ----------
+
+/**
+ * Reads one or more Delta report PDFs on the phone (e.g. one per family member), then shows
+ * what they would change, together, for the user to pick.
+ */
+async function deltaImport(files: File[]): Promise<void> {
+  if (!data) return;
+  openDialog(t('dlT'), '', `<div class="dnote">${t('dlReading')}</div>`);
+  const pages = [];
+  try {
+    // pdf.js is only loaded when a report is imported.
+    const { pdfItems, PdfPasswordError } = await import('../import/pdf');
+    for (const file of files) {
+      const buf = await file.arrayBuffer();
+      let password: string | undefined;
+      for (;;) {
+        try {
+          pages.push(...(await pdfItems(buf, password)));
+          break;
+        } catch (e) {
+          if (!(e instanceof PdfPasswordError)) throw e;
+          const pw = prompt(`${file.name}\n${t(e.retry ? 'dlPassBad' : 'dlPass')}`);
+          if (pw == null) return void ($('dlgB').innerHTML = `<div class="dnote">${esc(file.name)}: ${t('dlPassNo')}</div>`);
+          password = pw;
+        }
+      }
+    }
+  } catch (e) {
+    return void ($('dlgB').innerHTML = `<div class="dnote bad">${esc(String((e as Error)?.message ?? e))}</div>`);
+  }
+  dlFiles = files.length;
+  const report = parseDelta(pages);
+  if (!report.products.length) return void ($('dlgB').innerHTML = `<div class="dnote bad">${t('dlNone')}</div>`);
+  const plan = planImport(report, { header: data.headers.holdings, rows: data.holdingsRows }, { header: data.headers.pension, rows: data.pensionRows });
+  dlShow(report.produced, plan);
+}
+
+/** The report's status words, in English when the app is. */
+const DL_STATUS: Record<string, 'dlS_on' | 'dlS_off' | 'dlS_end' | 'dlS_unk'> = { 'פעיל': 'dlS_on', 'לא פעיל': 'dlS_off', 'תום תקופה': 'dlS_end', 'לא ידוע': 'dlS_unk' };
+const dlStatus = (s: string) => (DL_STATUS[s] ? t(DL_STATUS[s]) : s);
+const dlLabel = (field: string) => t(('dlF_' + field) as 'dlF_fund_number');
+
+/** How many PDFs the import read (shown in the summary). */
+let dlFiles = 1;
+
+/** The report's product types, as the app's holding types (in the app's language). */
+const DL_TYPE: Record<string, string> = { 'קרן פנסיה': 'Pension', 'קופת גמל להשקעה': 'Investment fund', 'קרן השתלמות': 'Study fund', 'קופת גמל': 'Investment fund', 'ביטוח חיים וחסכון': 'Savings plan', 'חיים משולב חסכון': 'Savings plan', 'ביטוח מנהלים': 'Pension', 'פוליסת חיסכון': 'Savings plan' };
+const dlType = (s: string) => (DL_TYPE[s] ? ty(DL_TYPE[s]) : s);
+
+/** "10/2026" → "Oct 2026" in the app's language. */
+function dlMonth(mm: string | null | undefined): string {
+  const m = /^(\d{2})\/(\d{4})$/.exec(mm ?? '');
+  return m ? new Date(+m[2], +m[1] - 1, 1).toLocaleDateString(locale(), { month: 'short', year: 'numeric' }) : '–';
+}
+
+/** A value as shown in the review: money, percent, a date in words, or tracks one per line. */
+function dlShowValue(field: string, v: unknown): string {
+  if (v === '' || v == null) return `<span class="lbl">${t('dlEmptyV')}</span>`;
+  if (/amount/.test(field)) return f(Number(v));
+  if (/_pct$/.test(field)) return `${Number(v)}%`;
+  if (field === 'last_updated' && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return esc(dayText(String(v)));
+  if (field === 'fund_number') return String(v).split(/\),\s*\(/).map((x) => esc(x.replace(/^\(|\)$/g, '').replace(',', ' · '))).join('<br>');
+  return esc(String(v));
+}
+
+/** How much a value moves: "+₪37,565 (+1.9%)" for money, "−0.15 pts" for a percentage. */
+function dlDelta(field: string, old: unknown, v: unknown): string {
+  const o = typeof old === 'number' ? old : parseFloat(String(old ?? '').replace(/,/g, ''));
+  const n = Number(v);
+  if (!Number.isFinite(o) || !Number.isFinite(n) || typeof v !== 'number') return '';
+  const d = n - o;
+  if (!d) return '';
+  const sign = d > 0 ? '+' : '−';
+  const cls = d > 0 ? 'up' : 'down';
+  if (/amount/.test(field)) return `<span class="dld ${cls}">${sign}${f(Math.abs(d))}${o ? ` (${sign}${Math.abs((d / o) * 100).toFixed(1)}%)` : ''}</span>`;
+  if (/_pct$/.test(field)) return `<span class="dld ${cls}">${sign}${Math.abs(d).toFixed(2).replace(/\.?0+$/, '')} ${t('dlPts')}</span>`;
+  return '';
+}
+
+/** One line of what the report says about a fund beyond the cells it changes. */
+function dlFacts(p: DeltaProduct): string {
+  const tr = p.tracks;
+  const tot = tr.reduce((a, x) => a + (x.amount ?? 0), 0);
+  const avg = (k: 'ytd' | 'stocksPct') => {
+    if (!tr.length || tr.some((x) => x[k] == null)) return null;
+    if (tr.length === 1) return tr[0][k]!;
+    return tot ? tr.reduce((a, x) => a + (x.amount ?? 0) * x[k]!, 0) / tot : null;
+  };
+  const ytd = avg('ytd');
+  const st = avg('stocksPct');
+  const parts = [
+    p.balance != null ? t('dlFBal', { v: f(p.balance) }) : '',
+    ytd != null ? t('dlFYtd', { v: `${ytd > 0 ? '+' : ''}${ytd.toFixed(1)}%` }) : '',
+    p.depositsThisYear ? t('dlFDep', { v: f(p.depositsThisYear) }) : '',
+    st != null ? t('dlFStocks', { v: `${Math.round(Math.min(100, st))}%` }) : '',
+  ].filter(Boolean);
+  return parts.length ? `<div class="dlfacts"><span class="lbl">${t('dlFacts', { d: dlMonth(p.asOf) })}</span> ${parts.join(' · ')}</div>` : '';
+}
+
+interface DlCard {
+  tab: 'Holdings' | 'Pension';
+  row: number;
+  name: string;
+  sub: string;
+  balance: number | null;
+  /** Why there's no data (no-data cards only). */
+  why?: string;
+  match?: ImportPlan['matched'][number];
+}
+
+/** Every holding and pension fund of the sheet, with what the report says about it. */
+function dlCards(plan: ImportPlan): DlCard[] {
+  if (!data) return [];
+  const out: DlCard[] = [];
+  const NOT_COVERED = new Set(['Brokerage', 'Cash', 'Stocks', 'Stocks (unvested)']);
+  const add = (tab: DlCard['tab'], header: string[], rows: Rows, amountCol: string) => {
+    const c = (k: string) => header.indexOf(k);
+    rows.forEach((r, i) => {
+      if (i === 0) return;
+      const name = String(r[c('name')] ?? '').trim();
+      if (!name) return;
+      const type = tab === 'Pension' ? ty('Pension') : String(r[c('type')] ?? '');
+      const vendor = String(r[c('vendor')] ?? r[c('owner')] ?? '').trim();
+      const acc = String(r[c('account_number')] ?? '').replace(/\D/g, '');
+      const ccy = String(r[c('currency')] ?? 'ILS').trim().toUpperCase() || 'ILS';
+      const amt = parseFloat(String(r[c(amountCol)] ?? '').replace(/,/g, ''));
+      const match = plan.matched.find((m) => m.tab === tab && m.row === i + 1);
+      const why = match ? undefined : !acc ? t('dlWhyNoAcc') : tab === 'Holdings' && NOT_COVERED.has(String(r[c('type')] ?? '')) ? t('dlWhyKind') : t('dlWhyNotIn');
+      out.push({
+        tab, row: i + 1, name, match, why,
+        sub: [tab === 'Holdings' ? ty(type) : t('dlTabP'), vendor, acc ? '…' + acc.slice(-4) : ''].filter(Boolean).map(esc).join(' · '),
+        balance: Number.isFinite(amt) && ccy === 'ILS' ? amt : null,
+      });
+    });
+  };
+  add('Holdings', data.headers.holdings, data.holdingsRows, 'current_amount');
+  add('Pension', data.headers.pension, data.pensionRows, 'current_amount_ILS');
+  return out;
+}
+
+function dlShow(produced: string | null, plan: ImportPlan): void {
+  const ps = plan.proposals;
+  const cards = dlCards(plan);
+  const changes = (c: DlCard) => ps.map((p, i) => ({ p, i })).filter(({ p }) => p.tab === c.tab && p.row === c.row);
+  const upd = cards.filter((c) => c.match && changes(c).length);
+  const same = cards.filter((c) => c.match && !changes(c).length);
+  const none = cards.filter((c) => !c.match);
+  const asOf = [...new Set(plan.matched.map((m) => dlMonth(m.product.asOf)))].join(', ') || '–';
+
+  const tile = (cls: string, n: number, label: string, target: string) =>
+    `<button type="button" class="dltile ${cls}" data-dlgo="${target}"${n ? '' : ' disabled'}><b>${n}</b><span>${label}</span></button>`;
+  let body = `<div class="dlsum">`
+    + `<div class="dlsumh">📄 ${t(dlFiles === 1 ? 'dlHead1' : 'dlHead', { n: dlFiles, d: asOf })}${produced ? ` <span class="lbl">· ${t('dlMade', { d: produced })}</span>` : ''}</div>`
+    + `<div class="dltiles">${tile('t-upd', upd.length, t('dlSumUpd'), 'dlSecUpd')}${tile('t-same', same.length, t('dlSumSame'), 'dlSecSame')}${tile('t-none', none.length, t('dlSumNo'), 'dlSecNo')}${tile('t-new', plan.unmatched.length, t('dlSumNew'), 'dlSecNew')}</div>`
+    + `<div class="dnote">🔒 ${t('dlPrivacy')}</div></div>`;
+
+  const head = (c: DlCard, pill: string) =>
+    `<div class="dlch"><div class="dlcn"><b>${esc(c.name)}</b><div class="lbl">${c.sub}</div></div><span class="dlpill ${pill}">${pillText(c)}</span></div>`;
+  const pillText = (c: DlCard) => {
+    if (!c.match) return t('dlPillNo');
+    const n = changes(c).length;
+    return n ? (n === 1 ? t('dlPillChg1') : t('dlPillChg', { n })) : t('dlPillSame');
+  };
+
+  if (upd.length) {
+    body += `<h3 class="dlsec" id="dlSecUpd">${t('dlSecUpd', { n: upd.length })}</h3>`;
+    for (const c of upd) {
+      const pr = c.match!.product;
+      body += `<div class="dlcard c-upd">${head(c, 'p-upd')}`;
+      if (pr.status === 'תום תקופה') body += `<div class="dlwarn">⚠️ ${esc(t('dlEnd', { s: dlStatus(pr.status) }))}</div>`;
+      for (const { p, i } of changes(c)) {
+        body += `<label class="dlrow${p.doubt ? ' doubt' : ''}"><input type="checkbox" data-dl="${i}"${p.doubt ? '' : ' checked'}>`
+          + `<span class="dlbody"><span class="dlf">${dlLabel(p.field)}</span>`
+          + `<span class="dlv"><span class="old">${dlShowValue(p.field, p.old)}</span><span class="arr" aria-hidden="true">→</span><b>${dlShowValue(p.field, p.value)}</b>${dlDelta(p.field, p.old, p.value)}</span>`
+          + (p.doubt ? `<span class="dlwarn">⚠️ ${t(p.doubt === 'zeroFee' ? 'dlZero' : 'dlIns')}</span>` : '')
+          + `</span></label>`;
+      }
+      body += dlFacts(pr) + `</div>`;
+    }
+  }
+  if (same.length) {
+    body += `<h3 class="dlsec" id="dlSecSame">${t('dlSecSame', { n: same.length })}</h3>`;
+    for (const c of same) body += `<div class="dlcard c-same">${head(c, 'p-same')}${dlFacts(c.match!.product)}</div>`;
+  }
+  if (none.length) {
+    body += `<h3 class="dlsec" id="dlSecNo">${t('dlSecNo', { n: none.length })}</h3><div class="dnote">${t('dlNoN')}</div>`;
+    for (const c of none) body += `<div class="dlcard c-none">${head(c, 'p-none')}<div class="dlwhy">${esc(c.why ?? '')}</div></div>`;
+  }
+  if (plan.unmatched.length) {
+    body += `<h3 class="dlsec" id="dlSecNew">${t('dlSecNew', { n: plan.unmatched.length })}</h3><div class="dnote">${t('dlNotInN')}</div>`;
+    for (const p of plan.unmatched)
+      body += `<div class="dlcard c-new"><div class="dlch"><div class="dlcn"><b>${esc(dlType(p.type))}</b><div class="lbl">${[p.company, p.account].filter(Boolean).map(esc).join(' · ')}</div></div><span class="dlpill p-new">${t('dlPillNew')}</span></div>${dlFacts(p)}</div>`;
+  }
+  if (plan.empty.length) body += `<div class="dnote">${t('dlEmpty', { n: plan.empty.length })}</div>`;
+
+  body += `<div class="dlfoot">`
+    + (ps.length
+      ? `<div class="dlbar"><span class="dlsel"><button type="button" class="lnk" id="dlAll">${t('dlAll')}</button><span aria-hidden="true">·</span><button type="button" class="lnk" id="dlNo">${t('dlNoneSel')}</button></span><button type="button" id="dlWrite"></button></div>`
+      : `<div class="dlbar"><span class="dnote ok">${t('dlNoChg')}</span><button type="button" class="s" id="dlClose">${t('close')}</button></div>`)
+    + `<div class="dnote" id="dlMsg" aria-live="polite"></div></div>`;
+  openDialog(t('dlT'), '', body);
+  $('dlg').classList.add('tall');
+
+  $('dlgB').querySelectorAll<HTMLButtonElement>('[data-dlgo]').forEach((b) =>
+    b.addEventListener('click', () => document.getElementById(b.dataset.dlgo!)?.scrollIntoView({ behavior: 'smooth', block: 'start' })),
+  );
+  const boxes = () => [...$('dlgB').querySelectorAll<HTMLInputElement>('[data-dl]')];
+  const count = () => {
+    if (!ps.length) return;
+    const k = boxes().filter((b) => b.checked).length;
+    const w = inp('dlWrite');
+    w.textContent = k === 0 ? t('dlWrite0') : k === 1 ? t('dlWrite1') : t('dlWrite', { n: k });
+    w.disabled = k === 0;
+  };
+  boxes().forEach((b) => b.addEventListener('change', count));
+  count();
+  if (!ps.length) return void $('dlClose').addEventListener('click', () => $<HTMLDialogElement>('dlg').close());
+  $('dlAll').addEventListener('click', () => (boxes().forEach((b) => (b.checked = true)), count()));
+  $('dlNo').addEventListener('click', () => (boxes().forEach((b) => (b.checked = false)), count()));
+  $('dlWrite').addEventListener('click', () => void dlWrite(boxes().filter((b) => b.checked).map((b) => ps[Number(b.dataset.dl)])));
+}
+
+async function dlWrite(chosen: Proposal[]): Promise<void> {
+  if (!data || !chosen.length) return;
+  if (deps.demo()) return void ($('dlMsg').textContent = t('demoNoSave'));
+  const c = deps.client();
+  if (!c) return;
+  inp('dlWrite').disabled = true;
+  $('dlMsg').textContent = t('wr');
+  try {
+    const skipped = await applyProposals(c, chosen, { Holdings: data.headers.holdings, Pension: data.headers.pension });
+    await load();
+    const done = chosen.length - skipped.length;
+    openDialog(t('dlT'), '', `<div class="dnote ok">${t('dlDone', { n: done })}</div>`
+      + (skipped.length ? `<div class="dnote bad">${esc(t('dlSkip', { f: skipped.map((p) => `${p.name}: ${dlLabel(p.field)}`).join(', ') }))}</div>` : '')
+      + `<div class="dlg-btns"><button type="button" class="s" id="dlClose">${t('close')}</button></div>`);
+    $('dlClose').addEventListener('click', () => $<HTMLDialogElement>('dlg').close());
+  } catch (e) {
+    if (e instanceof SheetsError && e.code === 'auth') deps.onAuthError();
+    $('dlMsg').textContent = errorText(e);
+    inp('dlWrite').disabled = false;
+  }
+}
+

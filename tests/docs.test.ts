@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { docsUrl } from '../src/docs';
+import { docsUrl, repoUrl } from '../src/docs';
 
 describe('guide links', () => {
   it('point at the repository the site is published from', () => {
@@ -11,3 +11,11 @@ describe('guide links', () => {
     expect(docsUrl('MANUAL.md', { hostname: 'someone.github.io', pathname: '/' })).toBeNull();
   });
 });
+
+describe('repository file links', () => {
+  it('point at files at the top of the repository, and only on GitHub Pages', () => {
+    expect(repoUrl('HANDOVER.md', { hostname: 'someone.github.io', pathname: '/MyRepo/beta/' })).toBe('https://github.com/someone/MyRepo/blob/main/HANDOVER.md');
+    expect(repoUrl('README.md', { hostname: 'localhost', pathname: '/' })).toBeNull();
+  });
+});
+

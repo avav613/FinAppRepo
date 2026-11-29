@@ -28,12 +28,15 @@ const depositsX = [
 ];
 // fund_number for the official-data lookup (made-up figures in the data.gov.il mock below).
 const holdingsX = holdingsRows.map((r, i) => [...r, i === 0 ? 'fund_number' : r[0] === 'H2' ? 1111 : r[0] === 'H4' ? '(22,25%),(33,75%)' : '', i === 0 ? 'short_name' : r[0] === 'H2' ? 'INV-B' : '']);
+// Account numbers that the made-up Delta report (tests/fixtures/delta-fake.pdf) also has.
+const accCol = (holdingsRows[0] as string[]).indexOf('account_number');
+holdingsX.forEach((r) => r[0] === 'H2' && (r[accCol] = '7712345'));
 let govCalls = 0;
 // Cells that are formulas in the mock sheet (as typed): Broker C's deposited_amount.
 const depCol = String.fromCharCode(65 + (holdingsRows[0] as string[]).indexOf('deposited_amount'));
 const formulaCells: Record<string, string> = { ['Holdings!' + depCol + '4']: '=SUMIFS(Deposits!D:D,Deposits!B:B,A4)' };
 // Pension 1 has two funds: 44 is in the Pensia-Net mock (7.5%), 55 is not (falls back to the sheet's 5%).
-const pensionX = pensionRows.map((r, i) => [...r, i === 0 ? 'fund_number' : r[0] === 'P1' ? '(44,50%),(55,50%)' : '', i === 0 ? 'expected_yearly_cost' : r[0] === 'P1' ? '(0.3,50%),(?,50%)' : r[0] === 'P2' ? 0.42 : '']);
+const pensionX = pensionRows.map((r, i) => [...r, i === 0 ? 'fund_number' : r[0] === 'P1' ? '(44,50%),(55,50%)' : '', i === 0 ? 'expected_yearly_cost' : r[0] === 'P1' ? '(0.3,50%),(?,50%)' : r[0] === 'P2' ? 0.42 : '', i === 0 ? 'account_number' : r[0] === 'P1' ? '55501234-2' : '']);
 let tabs: Record<string, unknown[][]> = { Settings: settings, Holdings: holdingsX, Goals: goalsX, Pension: pensionX, Loans: loansX, Deposits: depositsX, Grants: [['grant_id', 'holding_id', 'date', 'shares', 'notes']] };
 let sheetsMode: 'ok' | 'ratelimit' | 'offline' = 'ok';
 const writes: { method: string; url: string; body: unknown }[] = [];
@@ -51,9 +54,20 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
-  // Holding groups start closed; open them all so the checks can tap rows (closing is checked below).
+  // Holding groups start closed. The first time they appear on a page load (and only then), open them
+  // all, so the checks can tap rows; closing one and keeping it closed is checked below. Each load also
+  // records whether everything started closed, before this opened anything.
   await ctx.addInitScript(() => {
-    if (!localStorage.getItem('fp_hold_open')) localStorage.setItem('fp_hold_open', JSON.stringify(['study_fund', 'fund', 'trading', 'bank', 'stocks', 'pension']));
+    const w = window as unknown as { __startClosed?: boolean; __opened?: boolean };
+    new MutationObserver(() => {
+      const gs = document.querySelectorAll<HTMLDetailsElement>('#hl details.hgd');
+      if (w.__opened || !gs.length) return;
+      w.__opened = true;
+      w.__startClosed = [...document.querySelectorAll<HTMLDetailsElement>('details')].every((d) => !d.open);
+      gs.forEach((d) => (d.open = true));
+    }).observe(document, { childList: true, subtree: true });
+    // An older version remembered open groups: that must be ignored now.
+    localStorage.setItem('fp_hold_open', JSON.stringify(['study_fund', 'fund', 'trading', 'bank', 'stocks', 'pension']));
   });
   const page = await ctx.newPage();
   const errors: string[] = [];
@@ -124,6 +138,13 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
     return route.fulfill({ json: { valueRanges: ranges.map((x) => ({ values: tabs[x.split('!')[0].replace(/'/g, '')] ?? [] })) } });
   });
   const txt = async (s: string) => ((await page.textContent(s)) ?? '').replace(/[⁦⁩]/g, '');
+  // The feedback mail link, from the About menu (opened and closed again).
+  const feedbackHref = async () => {
+    await page.click('#aboutBtn');
+    const h = await page.getAttribute('#dlgB a.abmain[href^="mailto:"]', 'href');
+    await page.click('#dlgX');
+    return h;
+  };
 
   // 0. Example mode: no sign-in, no Google calls, nothing saved.
   await page.goto(URL0);
@@ -131,8 +152,10 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   await page.waitForSelector('#app:not([hidden])');
   await page.waitForFunction(() => document.getElementById('fm')!.textContent!.includes('₪'));
   ok(await page.isVisible('#demoBar'), 'example mode: banner shown');
-  ok(await page.isVisible('#fbBtn'), 'feedback is available in example mode too');
+  ok(!!(await feedbackHref()), 'feedback is in the About menu in example mode too');
   ok((await txt('#fn')).includes('Limited by Early retirement'), 'example mode: free money limited by early retirement: ' + (await txt('#fm')));
+  ok(!(await page.$eval('#pProj', (d) => (d as HTMLDetailsElement).open)), 'example mode starts with the projection closed too');
+  await page.evaluate(() => ((document.getElementById('pProj') as HTMLDetailsElement).open = true));
   await page.selectOption('#sc', 'pes');
   await page.waitForFunction(() => /Saving about/.test(document.getElementById('fn')!.textContent!));
   ok(true, 'example mode, Pessimistic: ' + (await txt('#fn')));
@@ -162,11 +185,19 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   // 1. First run: sheet link → client ID → sign in → checklist → planner.
   await page.goto(URL0);
   ok(await page.isVisible('#setupSheet'), 'first run asks for the sheet link');
-  ok(await page.isVisible('#fbBtn2'), 'feedback is available on the setup screen');
+  ok(await page.isVisible('#aboutBtn') && !(await page.$('#fbBtn2')) && !(await page.$('#fbBtn')) && !(await page.$('#helpBtn')), 'the About button is on the setup screen; the old feedback and help buttons are gone');
+  await page.click('#aboutBtn');
+  const abItems = await page.$$eval('#dlgB .abmain b', (e) => e.map((x) => x.textContent));
+  ok((await txt('#dlgT')) === 'About' && abItems.join('|') === 'How it works|Send feedback' && (await txt('#dlgB')).includes('Links to the guides appear in the published app'), 'About lists How it works and feedback (the guides link only on GitHub Pages): ' + abItems.join('|'));
+  await page.click('#dlgB [data-abq="0"]');
+  ok(await page.isVisible('#abm0') && (await txt('#abm0')).includes('A short explanation inside the app'), 'each entry has a 🤔 that shows more about it');
+  await page.screenshot({ path: OUT + '/popup-about.png' });
+  await page.click('#dlgB button.abmain[data-ab="0"]');
   ok(!(await page.isVisible('#aiBtn')), 'no Ask AI button on setup screens');
-  await page.click('#helpBtn');
   ok((await txt('#dlgT')) === 'How it works' && /Settings:.*save each month and each year/.test(await txt('#dlgB')) && /Holdings:/.test(await txt('#dlgB')) && /Goals:/.test(await txt('#dlgB')) && /Free money:/.test(await txt('#dlgB')), 'How it works explains what to fill in and what you get, on the first screen');
-  ok((await page.locator('#dlgB a.hwlink').count()) === 0, 'guide link is left out off GitHub Pages (it points at the repository the site comes from)');
+  await page.click('#abBack');
+  ok((await txt('#dlgT')) === 'About', 'How it works leads back to About');
+  await page.click('#dlgB button.abmain[data-ab="0"]');
   ok(await page.evaluate(() => { const d = document.getElementById('dlg')!.getBoundingClientRect(); return d.bottom <= window.innerHeight && d.right <= window.innerWidth; }), 'How it works fits on a phone screen');
   await page.screenshot({ path: OUT + '/popup-help.png' });
   await page.click('#dlgX');
@@ -210,7 +241,9 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   ok((await txt('#goals .g[data-gd]:has-text("Family vacation")')).includes('every year until 2032'), 'recurring goal shows as one row: ' + (await txt('#goals .g[data-gd]:has-text("Family vacation") .lbl')));
   ok((await page.locator('#chart rect').count()) === 1, 'chart has the retirement band');
   ok(!(await page.$('#pNext')) && !(await page.$('#pBk')), 'no separate Next goals or by-type panels');
-  ok(await page.evaluate(() => [...document.querySelectorAll('details.card')].filter((d) => (d as HTMLDetailsElement).open).map((d) => d.id).join()) === 'pProj', 'only the projection graph starts open');
+  ok(await page.evaluate(() => (window as unknown as { __startClosed?: boolean }).__startClosed === true) && (await page.evaluate(() => [...document.querySelectorAll('details.card')].filter((d) => (d as HTMLDetailsElement).open).length)) === 0, 'every panel and sub-panel starts closed, even if an older version remembered some open');
+  ok((await page.evaluate(() => localStorage.getItem('fp_hold_open'))) === null, 'the old remembered open groups are forgotten');
+  await page.evaluate(() => ((document.getElementById('pProj') as HTMLDetailsElement).open = true));
   ok(/Currentstatus🤔Post-tax₪[\d,]+Pre-tax₪[\d,]+Freetospendtoday₪[\d,]+Afterdebts₪[\d,]+/.test((await txt('#pToday > summary')).replace(/\s+/g, '')), 'one "today" panel shows totals and free money even when closed: ' + (await txt('#pToday > summary')).replace(/\s+/g, ' '));
   ok(await page.evaluate(() => {
     const s = document.querySelector('#pToday > summary')!;
@@ -264,8 +297,8 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   await page.click('#ioffGo');
 
   // 2c. Feedback link.
-  const fbHref = await page.getAttribute('#fbBtn', 'href');
-  ok(await page.isVisible('#fbBtn') && fbHref!.startsWith('mailto:feedback@example.com?subject=' + encodeURIComponent('Finance Planner feedback (v')), 'feedback opens an email to the configured address: ' + fbHref!.slice(0, 80));
+  const fbHref = await feedbackHref();
+  ok(!!fbHref && fbHref!.startsWith('mailto:feedback@example.com?subject=' + encodeURIComponent('Finance Planner feedback (v')), 'feedback opens an email to the configured address: ' + fbHref!.slice(0, 80));
   ok(decodeURIComponent(fbHref!).includes('Version: ') && !/₪|\d{5,}/.test(decodeURIComponent(fbHref!).replace(/Mozilla.*$/s, '')), 'feedback email has version and device, no amounts');
 
   // 2d. New layout: groups, jump bar, early retirement panel, 🤔 on every panel.
@@ -386,6 +419,46 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   ok(!!rap && rap.values.length === 1 && rap.values[0][1] === 'Piano' && rap.values[0][2] === 20000 && rap.values[0].length === 13, 'the new goal is appended in the extended column order: ' + JSON.stringify(rap?.values));
   ok(!(await page.evaluate(() => (document.getElementById('dlg') as HTMLDialogElement).open)), 'the review closes after saving');
 
+  // 4c. Delta report import: read the PDF on the device, propose, write only what stays ticked.
+  const wd0 = writes.length;
+  await page.evaluate(() => ((document.getElementById('pHold') as HTMLDetailsElement).open = true));
+  ok(await page.isVisible('#dlImp'), 'Holdings has an "Import Delta report" button');
+  ok(await page.evaluate(() => { const b = document.getElementById('dlImp')!; return b.parentElement!.id === 'pHold' && b.previousElementSibling!.tagName === 'SUMMARY'; }), 'the import button is at the top of the Holdings panel');
+  // Two reports at once (e.g. one per family member): here the same one twice, so each fund must appear once.
+  const fakePdf = new URL('../fixtures/delta-fake.pdf', import.meta.url).pathname;
+  await page.setInputFiles('#dlFile', [fakePdf, fakePdf]);
+  await page.waitForSelector('#dlgB .dlrow', { timeout: 20000 });
+  const dsum = await txt('#dlgB .dlsumh');
+  const tiles = await page.$$eval('#dlgB .dltile', (e) => e.map((x) => x.textContent!.replace(/\s+/g, '')));
+  ok(/^📄 2 reports · figures as of Oct 2026/.test(dsum) && tiles.join('|') === '2Toupdate|0Uptodate|' + ((holdingsRows.length - 2) + (pensionX.length - 2)) + 'Nodata|2Notinyoursheet', 'both reports are read together; the summary counts every holding: ' + dsum + ' / ' + tiles.join('|'));
+  const cardsN = await page.locator('#dlgB .dlcard').count();
+  ok(cardsN === holdingsRows.length - 1 + pensionX.length - 1 + 2, 'every holding and pension fund has a card, plus the two funds not in the sheet: ' + cardsN);
+  ok((await page.locator('#dlgB .dlcard.c-none', { hasText: 'Study A' }).textContent())!.includes('No account number in your sheet'), 'a holding with no data says why');
+  const rowsTxt = await page.$$eval('#dlgB .dlrow', (e) => e.map((x) => x.textContent!.replace(/[\s\u2066-\u2069]/g, '')));
+  ok(rowsTxt.includes('Balance₪320,000→₪38,302−₪281,698(−88.0%)') && rowsTxt.includes('Tracks(fundnumbers)1111→15256') && rowsTxt.includes('Balance₪600,000→₪763,413+₪163,413(+27.2%)') && rowsTxt.includes('Lastupdatedempty→31Oct2026') && rowsTxt.includes('Feefrombalance0.2%→0.1%−0.1pts'), 'changes show old → new with the difference: ' + rowsTxt.join(' | '));
+  ok((await page.locator('#dlgB .dlcard.c-upd', { hasText: 'Invest B' }).locator('.dlfacts').textContent())!.includes('since January +14.1%'), 'each matched holding shows what the report says (return since January, deposits, stocks)');
+  ok((await txt('#dlSecNew')).startsWith('In the report, not in your sheet (2)') && (await txt('#dlgB')).includes('570-911-400001-0'), 'funds in the report but not in the sheet are listed');
+  ok(writes.length === wd0, 'nothing written before "Write"');
+  await page.locator('#dlgB').evaluate((e) => (e.closest('dialog')!.scrollTop = 0));
+  await page.screenshot({ path: OUT + '/delta-review-top.png' });
+  await page.locator('#dlg').evaluate((d) => (d.scrollTop = d.scrollHeight));
+  await page.screenshot({ path: OUT + '/delta-review-end.png' });
+  await page.locator('#dlg').evaluate((d) => (d.scrollTop = 0));
+  await page.locator('#dlg').screenshot({ path: OUT + '/delta-review.png' });
+  // Untick the pension's track change, keep the rest.
+  await page.locator('#dlgB .dlrow', { hasText: '15263 · 63%' }).locator('input').uncheck();
+  const nSel = await page.$$eval('#dlgB [data-dl]', (e) => e.filter((x) => (x as HTMLInputElement).checked).length);
+  ok((await txt('#dlWrite')) === `Write ${nSel} changes`, 'the write button counts the ticked changes: ' + (await txt('#dlWrite')));
+  await page.click('#dlWrite');
+  await page.waitForFunction(() => document.getElementById('dlgB')!.textContent!.includes('Written to your sheet'));
+  const dd = writes.slice(wd0).filter((w) => w.url.endsWith('/values:batchUpdate')).flatMap((w) => (w.body as { data: { range: string; values: unknown[][] }[] }).data);
+  const hc = (k: string) => String.fromCharCode(65 + (holdingsRows[0] as string[]).indexOf(k));
+  const pc = (k: string) => String.fromCharCode(65 + (pensionX[0] as string[]).indexOf(k));
+  ok(dd.some((x) => x.range === `'Holdings'!${hc('current_amount')}3` && x.values[0][0] === 38302) && dd.some((x) => x.range === `'Pension'!${pc('current_amount_ILS')}2` && x.values[0][0] === 763413), 'ticked changes are written to their cells: ' + dd.map((x) => x.range + '=' + x.values[0][0]).join(', '));
+  ok(!dd.some((x) => x.range === `'Pension'!${pc('fund_number')}2`) && dd.length === nSel, 'an unticked change is not written, and nothing else is');
+  ok((await txt('#dlgB')).startsWith('Written to your sheet: ' + nSel + ' changes.'), 'when done, it says what was written');
+  await page.click('#dlClose');
+
   // 5. Hebrew: everything works, including adding a (recurring) goal and saving it.
   await page.click('#lb');
   ok((await page.getAttribute('html', 'dir')) === 'rtl', 'Hebrew switches to right-to-left');
@@ -420,8 +493,8 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   };
   let untranslated = await englishLeft();
   ok((await txt('#goals')).includes('חופשה משפחתית'), 'goal phrases translated in the right word order');
-  ok(decodeURIComponent((await page.getAttribute('#fbBtn', 'href'))!).includes('משוב על תכנון פיננסי'), 'feedback email subject follows the language');
-  for (const sel of ['#helpBtn', '#inflHelp', '.hq[data-help=ret]', '.hq[data-help=today]', '.hq[data-help=goals]', '#hl .g:has-text("Broker C")', '#lnl .g:has-text("Car loan")', '#goals .g:has-text("חופשה משפחתית")', '#goals .g:has-text("פרישה מוקדמת")', '#hl .g:has-text("Pension 1")']) {
+  ok(decodeURIComponent((await feedbackHref())!).includes('משוב על תכנון פיננסי'), 'feedback email subject follows the language');
+  for (const sel of ['#aboutBtn', '#inflHelp', '.hq[data-help=ret]', '.hq[data-help=today]', '.hq[data-help=goals]', '#hl .g:has-text("Broker C")', '#lnl .g:has-text("Car loan")', '#goals .g:has-text("חופשה משפחתית")', '#goals .g:has-text("פרישה מוקדמת")', '#hl .g:has-text("Pension 1")']) {
     await page.click(sel);
     untranslated = untranslated.concat(await englishLeft());
     await page.click('#dlgX');

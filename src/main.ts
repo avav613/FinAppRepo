@@ -10,7 +10,7 @@ import type { Checklist } from './sheets/validate';
 import { forgetAll, get, KEYS, nickOf, P, remove, removeSheet, saveSheet, savedSheets, set } from './storage';
 import { templateXlsx } from './template';
 import { exampleXlsx } from './example';
-import { applyLang, clearData, errorText, initApp, load, showApp, showHelp, showMsg } from './ui/app';
+import { applyLang, clearData, errorText, initApp, load, showAbout, showApp, showMsg } from './ui/app';
 import { t, type Lang } from './ui/i18n';
 import { initAi, resumeKeySetup } from './ui/ai';
 
@@ -22,17 +22,13 @@ const VERSION_LABEL = __APP_VERSION__ + (__APP_CHANNEL__ === 'beta' ? '-beta' : 
 /** Feedback address: set at build time (repo variable FEEDBACK_EMAIL), so it is not in the source. */
 const FEEDBACK = ((import.meta.env.VITE_FEEDBACK_EMAIL as string | undefined) ?? '').trim();
 
-/** Points the feedback links at the phone's mail app, with version and device filled in (never any financial data). */
-function feedbackLinks(): void {
+/** A mail to the developer from the phone's mail app, with version and device filled in (never any financial data). Null when no address is set. */
+function feedbackHref(): string | null {
+  if (!FEEDBACK) return null;
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
   const subject = t('fbSubj', { v: VERSION_LABEL });
   const body = t('fbBody', { v: VERSION_LABEL, l: document.documentElement.lang, i: standalone ? t('yes') : t('no'), d: navigator.userAgent });
-  const href = 'mailto:' + FEEDBACK + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-  for (const id of ['fbBtn', 'fbBtn2']) {
-    const a = $<HTMLAnchorElement>(id);
-    a.hidden = !FEEDBACK;
-    a.href = href;
-  }
+  return 'mailto:' + FEEDBACK + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
 }
 /** Exploring the built-in example: in memory only, so reopening the app starts fresh. */
 let demo = new URLSearchParams(location.search).has('example');
@@ -235,7 +231,6 @@ function wire(): void {
     const l: Lang = document.documentElement.lang === 'he' ? 'en' : 'he';
     set(KEYS.lang, l);
     applyLang(l);
-    feedbackLinks();
     // Texts built in code (not data-t) need redrawing in the new language.
     if (!$('diag').hidden) diag();
     else if ($('setup').hidden) return renderSheetBar(); // main screen: applyLang already re-rendered it
@@ -423,12 +418,10 @@ function main(): void {
   applyLang(saved === 'he' ? 'he' : 'en');
   // Older versions marked the sheet check as done with "1": that meant the current sheet.
   if (get(KEYS.checked) === '1') set(KEYS.checked, JSON.stringify(sheetId() ? [sheetId()] : []));
-  $('ver').textContent = 'v' + VERSION_LABEL;
   $('verTop').textContent = '(v' + VERSION_LABEL + ')';
   $('verTop').classList.toggle('beta', __APP_CHANNEL__ === 'beta');
-  feedbackLinks();
   initAi(() => demo);
-  $('helpBtn').addEventListener('click', showHelp);
+  $('aboutBtn').addEventListener('click', () => showAbout({ feedback: feedbackHref(), version: VERSION_LABEL }));
   wire();
   lastRedirect = handleRedirect();
   if (lastRedirect.kind !== 'none' && lastRedirect.returnTo === 'diag') history.replaceState(null, '', location.pathname + '?diag');

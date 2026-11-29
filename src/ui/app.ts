@@ -22,7 +22,7 @@ import type { Checklist } from '../sheets/validate';
 import { AuthError } from '../sheets/auth';
 import { get, isChecked, KEYS, markChecked, nickOf, remove, saveSheet, set } from '../storage';
 import { chartSvg } from './chart';
-import { docsUrl } from '../docs';
+import { docsUrl, repoUrl } from '../docs';
 import type { AiSnapshot } from '../ai/context';
 import guideEn from '../../docs/MANUAL.md?raw';
 import guideHe from '../../docs/MANUAL.he.md?raw';
@@ -1337,15 +1337,68 @@ function inflationBar(): void {
 }
 
 /** "How it works": the basics in a few lines, with a link to the full guide in the current language. */
-export function showHelp(): void {
+/** How it works. `back` (from the About menu) adds a button back to it. */
+export function showHelp(back?: () => void): void {
   const li = (...k: Parameters<typeof t>[0][]) => `<ul class="hwl">${k.map((x) => `<li>${t(x)}</li>`).join('')}</ul>`;
-  const url = docsUrl(t('hwDoc'));
   const body = `<p class="dsub" style="font-size:14px;color:var(--tx)">${t('hwIntro')}</p>`
     + sec(t('hwFill')) + li('hw1', 'hw2', 'hw3', 'hw4')
     + sec(t('hwCalc')) + li('hw5', 'hw6', 'hw7')
     + sec(t('hwTip')) + li('hw10', 'hw8', 'hw9')
-    + (url ? `<a class="hwlink" href="${url}" target="_blank" rel="noopener">${t('hwGuide')} ›</a>` : '');
+    + (back ? `<button type="button" class="s abback" id="abBack">‹ ${t('abT')}</button>` : '');
   openDialog(t('hwT'), '', body);
+  if (back) $('abBack').addEventListener('click', back);
+}
+
+/** One entry of the About menu: a document, an action, or a link. */
+interface AboutItem {
+  icon: string;
+  title: Parameters<typeof t>[0];
+  sub: Parameters<typeof t>[0];
+  more: Parameters<typeof t>[0];
+  href?: string | null;
+  run?: () => void;
+}
+
+/**
+ * The About menu (top bar): how it works, the guides in the repository (in Hebrew where there is
+ * a Hebrew version), and feedback. Each entry has a line under it and a 🤔 with more.
+ */
+export function showAbout(o: { feedback: string | null; version: string }): void {
+  const he = document.documentElement.lang === 'he';
+  const again = () => showAbout(o);
+  const items: AboutItem[] = [
+    { icon: '💡', title: 'abHow', sub: 'abHowS', more: 'abHowM', run: () => showHelp(again) },
+    { icon: '🚀', title: 'abStart', sub: 'abStartS', more: 'abStartM', href: docsUrl(he ? 'START.he.md' : 'START.md') },
+    { icon: '📖', title: 'abGuide', sub: 'abGuideS', more: 'abGuideM', href: docsUrl(he ? 'MANUAL.he.md' : 'MANUAL.md') },
+    { icon: '🧾', title: 'abTax', sub: 'abTaxS', more: 'abTaxM', href: docsUrl(he ? 'TAXES.he.md' : 'TAXES.md') },
+    { icon: '📘', title: 'abReadme', sub: 'abReadmeS', more: 'abReadmeM', href: repoUrl(he ? 'README.he.md' : 'README.md') },
+    { icon: '🤝', title: 'abHand', sub: 'abHandS', more: 'abHandM', href: repoUrl('HANDOVER.md') },
+    { icon: '📐', title: 'abSpec', sub: 'abSpecS', more: 'abSpecM', href: docsUrl('SPEC.md') },
+    { icon: '✉️', title: 'abFb', sub: 'abFbS', more: 'abFbM', href: o.feedback },
+  ];
+  // Documents live in the repository the site is published from: off GitHub Pages they have no link.
+  const shown = items.filter((x) => x.run || x.href);
+  const hidden = items.length - shown.length;
+  const body = `<div class="ablist">`
+    + shown.map((x, i) => {
+      const inner = `<span class="abi" aria-hidden="true">${x.icon}</span><span class="abtx"><b>${t(x.title)}</b><span class="lbl">${t(x.sub)}</span></span>${x.href ? '<span class="abgo ext" aria-hidden="true">↗</span>' : '<span class="abgo" aria-hidden="true">›</span>'}`;
+      const main = x.href
+        ? `<a class="abmain" data-ab="${i}" href="${esc(x.href)}"${x.href.startsWith('mailto:') ? '' : ' target="_blank" rel="noopener"'}>${inner}</a>`
+        : `<button type="button" class="abmain" data-ab="${i}">${inner}</button>`;
+      return `<div class="abrow">${main}<button type="button" class="hq" data-abq="${i}" aria-expanded="false" aria-label="${esc(t('abMore'))}">🤔</button></div><div class="abmore" id="abm${i}" hidden>${t(x.more)}</div>`;
+    }).join('')
+    + `</div>`
+    + (hidden ? `<div class="dnote">${t('abOff')}</div>` : '')
+    + `<div class="abver">${t('title')} v${esc(o.version)}</div>`;
+  openDialog(t('abT'), '', body);
+  $('dlgB').querySelectorAll<HTMLButtonElement>('button[data-ab]').forEach((b) => b.addEventListener('click', () => shown[Number(b.dataset.ab)].run?.()));
+  $('dlgB').querySelectorAll<HTMLButtonElement>('[data-abq]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const m = $('abm' + b.dataset.abq);
+      m.hidden = !m.hidden;
+      b.setAttribute('aria-expanded', String(!m.hidden));
+    }),
+  );
 }
 
 /** The "?" next to the inflation switch: what it does, with examples at the current rate. */

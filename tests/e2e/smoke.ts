@@ -138,6 +138,13 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
     return route.fulfill({ json: { valueRanges: ranges.map((x) => ({ values: tabs[x.split('!')[0].replace(/'/g, '')] ?? [] })) } });
   });
   const txt = async (s: string) => ((await page.textContent(s)) ?? '').replace(/[⁦⁩]/g, '');
+  // The feedback mail link, from the About menu (opened and closed again).
+  const feedbackHref = async () => {
+    await page.click('#aboutBtn');
+    const h = await page.getAttribute('#dlgB a.abmain[href^="mailto:"]', 'href');
+    await page.click('#dlgX');
+    return h;
+  };
 
   // 0. Example mode: no sign-in, no Google calls, nothing saved.
   await page.goto(URL0);
@@ -145,7 +152,7 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   await page.waitForSelector('#app:not([hidden])');
   await page.waitForFunction(() => document.getElementById('fm')!.textContent!.includes('₪'));
   ok(await page.isVisible('#demoBar'), 'example mode: banner shown');
-  ok(await page.isVisible('#fbBtn'), 'feedback is available in example mode too');
+  ok(!!(await feedbackHref()), 'feedback is in the About menu in example mode too');
   ok((await txt('#fn')).includes('Limited by Early retirement'), 'example mode: free money limited by early retirement: ' + (await txt('#fm')));
   ok(!(await page.$eval('#pProj', (d) => (d as HTMLDetailsElement).open)), 'example mode starts with the projection closed too');
   await page.evaluate(() => ((document.getElementById('pProj') as HTMLDetailsElement).open = true));
@@ -178,11 +185,19 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   // 1. First run: sheet link → client ID → sign in → checklist → planner.
   await page.goto(URL0);
   ok(await page.isVisible('#setupSheet'), 'first run asks for the sheet link');
-  ok(await page.isVisible('#fbBtn2'), 'feedback is available on the setup screen');
+  ok(await page.isVisible('#aboutBtn') && !(await page.$('#fbBtn2')) && !(await page.$('#fbBtn')) && !(await page.$('#helpBtn')), 'the About button is on the setup screen; the old feedback and help buttons are gone');
+  await page.click('#aboutBtn');
+  const abItems = await page.$$eval('#dlgB .abmain b', (e) => e.map((x) => x.textContent));
+  ok((await txt('#dlgT')) === 'About' && abItems.join('|') === 'How it works|Send feedback' && (await txt('#dlgB')).includes('Links to the guides appear in the published app'), 'About lists How it works and feedback (the guides link only on GitHub Pages): ' + abItems.join('|'));
+  await page.click('#dlgB [data-abq="0"]');
+  ok(await page.isVisible('#abm0') && (await txt('#abm0')).includes('A short explanation inside the app'), 'each entry has a 🤔 that shows more about it');
+  await page.screenshot({ path: OUT + '/popup-about.png' });
+  await page.click('#dlgB button.abmain[data-ab="0"]');
   ok(!(await page.isVisible('#aiBtn')), 'no Ask AI button on setup screens');
-  await page.click('#helpBtn');
   ok((await txt('#dlgT')) === 'How it works' && /Settings:.*save each month and each year/.test(await txt('#dlgB')) && /Holdings:/.test(await txt('#dlgB')) && /Goals:/.test(await txt('#dlgB')) && /Free money:/.test(await txt('#dlgB')), 'How it works explains what to fill in and what you get, on the first screen');
-  ok((await page.locator('#dlgB a.hwlink').count()) === 0, 'guide link is left out off GitHub Pages (it points at the repository the site comes from)');
+  await page.click('#abBack');
+  ok((await txt('#dlgT')) === 'About', 'How it works leads back to About');
+  await page.click('#dlgB button.abmain[data-ab="0"]');
   ok(await page.evaluate(() => { const d = document.getElementById('dlg')!.getBoundingClientRect(); return d.bottom <= window.innerHeight && d.right <= window.innerWidth; }), 'How it works fits on a phone screen');
   await page.screenshot({ path: OUT + '/popup-help.png' });
   await page.click('#dlgX');
@@ -282,8 +297,8 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   await page.click('#ioffGo');
 
   // 2c. Feedback link.
-  const fbHref = await page.getAttribute('#fbBtn', 'href');
-  ok(await page.isVisible('#fbBtn') && fbHref!.startsWith('mailto:feedback@example.com?subject=' + encodeURIComponent('Finance Planner feedback (v')), 'feedback opens an email to the configured address: ' + fbHref!.slice(0, 80));
+  const fbHref = await feedbackHref();
+  ok(!!fbHref && fbHref!.startsWith('mailto:feedback@example.com?subject=' + encodeURIComponent('Finance Planner feedback (v')), 'feedback opens an email to the configured address: ' + fbHref!.slice(0, 80));
   ok(decodeURIComponent(fbHref!).includes('Version: ') && !/₪|\d{5,}/.test(decodeURIComponent(fbHref!).replace(/Mozilla.*$/s, '')), 'feedback email has version and device, no amounts');
 
   // 2d. New layout: groups, jump bar, early retirement panel, 🤔 on every panel.
@@ -478,8 +493,8 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   };
   let untranslated = await englishLeft();
   ok((await txt('#goals')).includes('חופשה משפחתית'), 'goal phrases translated in the right word order');
-  ok(decodeURIComponent((await page.getAttribute('#fbBtn', 'href'))!).includes('משוב על תכנון פיננסי'), 'feedback email subject follows the language');
-  for (const sel of ['#helpBtn', '#inflHelp', '.hq[data-help=ret]', '.hq[data-help=today]', '.hq[data-help=goals]', '#hl .g:has-text("Broker C")', '#lnl .g:has-text("Car loan")', '#goals .g:has-text("חופשה משפחתית")', '#goals .g:has-text("פרישה מוקדמת")', '#hl .g:has-text("Pension 1")']) {
+  ok(decodeURIComponent((await feedbackHref())!).includes('משוב על תכנון פיננסי'), 'feedback email subject follows the language');
+  for (const sel of ['#aboutBtn', '#inflHelp', '.hq[data-help=ret]', '.hq[data-help=today]', '.hq[data-help=goals]', '#hl .g:has-text("Broker C")', '#lnl .g:has-text("Car loan")', '#goals .g:has-text("חופשה משפחתית")', '#goals .g:has-text("פרישה מוקדמת")', '#hl .g:has-text("Pension 1")']) {
     await page.click(sel);
     untranslated = untranslated.concat(await englishLeft());
     await page.click('#dlgX');

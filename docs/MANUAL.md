@@ -61,7 +61,7 @@ The screen has four sections: **Quick look** (your money today, projection), **Y
 
 **Language:** tap **עברית / English** at the top. Everything works in both, including adding goals.
 
-**How it works** (top) gives the basics in a few lines. **Send feedback** (bottom) opens an email to the person who shared the app.
+**ℹ️ About** (top) opens a menu: **How it works** gives the basics in a few lines; then the guides (getting started, this user guide, how taxes are worked out, README, handover, technical spec); and **Send feedback**, which opens an email to the person who shared the app. Tap 🤔 on any entry for more about it.
 
 ---
 

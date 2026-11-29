@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
-<div class="top"><h1><span data-t="title"></span> <span class="ver-top" id="verTop"></span></h1><div class="topb"><button class="s hw" id="helpBtn" data-t="hwBtn"></button><button class="s" id="lb"></button></div></div>
+<div class="top"><h1><span data-t="title"></span> <span class="ver-top" id="verTop"></span></h1><div class="topb"><button class="s hw" id="aboutBtn" data-t="abBtn"></button><button class="s" id="lb"></button></div></div>
 <div class="sheetbar" id="sheetBar" hidden><span aria-hidden="true">📄</span><select id="sheetSel"></select></div>
 <div class="sub"><span id="upd"></span><button class="s" id="reload" data-t="reload" hidden></button></div>
 <div class="card demo" id="demoBar" hidden><span data-t="demoBar"></span><button class="s" id="demoExit" data-t="demoExit"></button></div>
@@ -66,7 +66,7 @@
   </div>
   <div class="card">
     <p class="lbl" data-t="tplN"></p>
-    <div class="foot" style="justify-content:flex-start;margin:0"><button class="s" id="tplBtn" data-t="tpl"></button><button class="s" id="exBtn" data-t="exDl"></button><button class="s" id="setupForget" data-t="forgetAll"></button><button class="s" id="setupDiag" data-t="diag"></button><a class="fb" id="fbBtn2" data-t="fb" hidden></a></div>
+    <div class="foot" style="justify-content:flex-start;margin:0"><button class="s" id="tplBtn" data-t="tpl"></button><button class="s" id="exBtn" data-t="exDl"></button><button class="s" id="setupForget" data-t="forgetAll"></button><button class="s" id="setupDiag" data-t="diag"></button></div>
   </div>
 </section>
 
@@ -150,7 +150,6 @@
 <label class="chk"><input type="checkbox" id="uv" checked><span data-t="uvc"></span></label>
 <div class="lbl" style="margin-top:8px" data-t="whatif"></div></details>
 
-<div class="fbrow"><a class="fb" id="fbBtn" data-t="fb" hidden></a><span class="lbl" id="ver"></span></div>
 <div class="foot" id="foot"><button class="s" id="chgSheet" data-t="chg"></button><button class="s" id="tplBtn2" data-t="tpl"></button><button class="s" id="signOut" data-t="out"></button><button class="s" id="forget" data-t="forget"></button></div>
 </div>
 <dialog id="dlg" aria-labelledby="dlgT"><div class="dh"><h2 id="dlgT"></h2><button class="s" id="dlgX" data-t="close"></button></div><div id="dlgB"></div></dialog>

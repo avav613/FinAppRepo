@@ -148,3 +148,6 @@ Tap **💬 Ask AI** (bottom corner) to ask questions in your own words, in Hebre
 | Ask AI: "busy" (503) | Google's free AI is overloaded for a moment; the app already tried other models. Your key is fine: try again in a minute. |
 | No official data for a fund ("not found") | Check the number in `fund_number`: it's the fund's or track's official number (on your statement or the provider's site). Several tracks: separate them with commas. |
 | Old version after an update | Close the app completely and reopen it while online: it checks for a new version and updates itself. The version is shown at the top, next to the name. |
+
+
+**Two people, two pension ages.** In the Pension tab, the optional columns `birth_year`, `pension_start_age` and `tax_credit_points` give each fund its owner's own pension date and credit points (blank = Settings). Settings `birth_year` and `retirement_age` still set when the household retires early; the allowance runs until the last pension starts. For children's savings, use `group` = `kids` in Holdings (and usually `include_in_total` = 0): they get their own **Kids** section.

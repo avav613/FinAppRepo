@@ -33,7 +33,7 @@ export const RULES: Record<string, TabRule> = {
   Pension: {
     required: false,
     columns: ['name', 'current_amount_ILS'],
-    optionalColumns: ['owner', 'monthly_deposit_ILS', 'deposit_fee_pct', 'accumulation_fee_pct', 'yearly_return_pct', 'conversion_coefficient', 'stops_at_early_retirement', 'fund_number', 'expected_yearly_cost'],
+    optionalColumns: ['owner', 'monthly_deposit_ILS', 'deposit_fee_pct', 'accumulation_fee_pct', 'yearly_return_pct', 'conversion_coefficient', 'stops_at_early_retirement', 'fund_number', 'expected_yearly_cost', 'birth_year', 'pension_start_age', 'tax_credit_points'],
   },
   Goals: {
     required: true,

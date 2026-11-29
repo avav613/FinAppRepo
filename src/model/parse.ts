@@ -189,6 +189,9 @@ export function parsePension(rows: Rows): PensionFund[] {
       stopsAtEarlyRetirement: blank(x.stops_at_early_retirement) ? true : num(x.stops_at_early_retirement) === 1 || /^true$/i.test(String(x.stops_at_early_retirement)),
       fundNumber: String(x.fund_number ?? '').trim(),
       expectedCost: String(x.expected_yearly_cost ?? '').trim(),
+      ...(blank(x.birth_year) ? {} : { birthYear: num(x.birth_year) }),
+      ...(blank(x.pension_start_age) ? {} : { pensionAge: num(x.pension_start_age) }),
+      ...(blank(x.tax_credit_points) ? {} : { creditPoints: num(x.tax_credit_points) }),
     }));
 }
 

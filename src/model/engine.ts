@@ -171,12 +171,14 @@ export interface RetirementInputs {
   retirementAge: number | null;
   pensionStartAge: number;
   allowance: number;
+  /** Last year anyone's pension starts (SPEC 12.33); blank = birthYear + pensionStartAge. */
+  lastPensionYear?: number;
 }
 
 /**
  * Fills in the derived fields of the retirement goal: it starts in January of
  * birth_year + retirement_age (at least next year) and pays the monthly
- * allowance until December of the year before pension age. The retirement row
+ * allowance until December of the year before the last pension starts. The retirement row
  * is dropped when birth year or retirement age is missing.
  */
 export function resolveGoals(goals: Goal[], r: RetirementInputs, start: StartMonth): Goal[] {
@@ -188,7 +190,7 @@ export function resolveGoals(goals: Goal[], r: RetirementInputs, start: StartMon
     }
     if (r.birthYear == null || r.retirementAge == null) continue;
     const year = Math.max(start.year + 1, r.birthYear + r.retirementAge);
-    const endYear = r.birthYear + r.pensionStartAge - 1;
+    const endYear = Math.max(r.birthYear + r.pensionStartAge, r.lastPensionYear ?? 0) - 1;
     out.push({
       ...g,
       year,

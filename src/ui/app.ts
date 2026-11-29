@@ -3,7 +3,7 @@
 // pensionView() and the save functions.
 
 import {
-  buildParams, freeAt, freeCurve, freeMoney, goalOrder, monthAt, projectPension, resolveGoals, retirementYear,
+  buildParams, freeAt, freeCurve, freeMoney, goalOrder, lastPensionYear, monthAt, pensionStart, projectPension, resolveGoals, retirementYear,
   simulate, startFromDate, stepOf, taxOf, today, type FreeMoney, type Goal, type Params, type Scenario, type SimResult,
   type GoalResult, type Holding, type Loan, type Slot, type Snapshot, type StartMonth, type WhatIf, loanMonths, netReturn,
   impliedReturn, type Deposit, GROUPS, type Grant, shortName, exposure, included, type Split,
@@ -416,9 +416,29 @@ function allGoals(): Goal[] {
 function model() {
   const d = data!;
   const w = whatIf();
-  const goals = resolveGoals(allGoals(), { birthYear: d.settings.birthYear, retirementAge: w.retirementAge, pensionStartAge: d.settings.pensionStartAge, allowance: w.allowance }, start);
+  const S = d.settings;
+  const last = S.birthYear != null ? lastPensionYear(d.pension, { birthYear: S.birthYear, pensionStartAge: S.pensionStartAge }) : undefined;
+  const goals = resolveGoals(allGoals(), { birthYear: S.birthYear, retirementAge: w.retirementAge, pensionStartAge: S.pensionStartAge, allowance: w.allowance, lastPensionYear: last }, start);
   const p = buildParams(d.settings, w, start, retirementYear(goals), d.loans);
   return { w, goals, p };
+}
+
+/**
+ * Each person's pension start (SPEC 12.33): Settings, plus every Pension owner whose
+ * rows give their own birth_year or pension_start_age. Sorted by year.
+ */
+function penDates(): { owner: string; year: number; age: number; born: number }[] {
+  const S = data!.settings;
+  if (S.birthYear == null) return [];
+  const x = { birthYear: S.birthYear, pensionStartAge: S.pensionStartAge };
+  const out = new Map<string, { owner: string; year: number; age: number; born: number }>();
+  for (const f of data!.pension) {
+    if (f.birthYear == null && f.pensionAge == null) continue;
+    const ps = pensionStart(f, x);
+    out.set(f.owner + '|' + ps.year, { owner: f.owner, year: ps.year, age: ps.age, born: f.birthYear ?? S.birthYear });
+  }
+  if (!out.size) out.set('', { owner: '', year: S.birthYear + S.pensionStartAge, age: S.pensionStartAge, born: S.birthYear });
+  return [...out.values()].sort((a, b) => a.year - b.year);
 }
 
 // ---------- render ----------
@@ -431,7 +451,10 @@ export function render(): void {
   const S = d.settings;
   $('scn').textContent = t('scf', { f: S.returnFactors[w.scenario] });
   $('rb').hidden = !d.goals.reserveRow;
-  $('ri').textContent = S.birthYear != null ? t('ri', { b: S.birthYear, p: S.pensionStartAge }) : t('noBirth');
+  const pd = penDates();
+  $('ri').textContent = S.birthYear == null ? t('noBirth')
+    : pd.some((x) => x.owner) ? pd.map((x) => t('riP', { o: x.owner || '–', b: x.born, p: x.age })).join(' · ')
+    : t('ri', { b: S.birthYear, p: S.pensionStartAge });
 
   const td = today(d.holdings, p);
   $('pre').textContent = f(td.preTax);
@@ -597,7 +620,7 @@ function pensionView(w: WhatIf, goals: Goal[]): void {
   lastCoverage = pr.coverage;
   lastPension = { total: pr.total, monthlyPreTax: pr.monthlyPreTax, monthlyAfterTax: pr.monthlyAfterTax };
   $('pn5').textContent = t('pnote', {
-    n: f(pr.today), d: f(pr.deposits), f: f(pr.fees), y: rety ?? S.birthYear! + S.pensionStartAge, p: S.pensionStartAge,
+    n: f(pr.today), d: f(pr.deposits), f: f(pr.fees), y: rety ?? S.birthYear! + S.pensionStartAge, p: [...new Set(penDates().map((x) => x.age))].join('/'),
     x: S.pensionExemptPct, c: f(S.pensionExemptCeiling), z: w.pensionCreditPoints, m: w.inflationOn ? '' : t('pnom'),
   });
 }
@@ -620,8 +643,9 @@ export function tmView(): void {
   const rety = retirementYear(goals);
   const yearTicks: { k: number; label: string }[] = [];
   for (let y = start.year + 1; y <= r.end; y++) yearTicks.push({ k: stepOf(start, y, 0), label: String(y) });
-  const band = rety != null && S.birthYear != null
-    ? { k1: stepOf(start, rety, 0), k2: stepOf(start, S.birthYear + S.pensionStartAge, 0), label1: t('agel', { a: rety - S.birthYear }), label2: t('agel', { a: S.pensionStartAge }) }
+  const lastPen = penDates().at(-1);
+  const band = rety != null && S.birthYear != null && lastPen
+    ? { k1: stepOf(start, rety, 0), k2: stepOf(start, lastPen.year, 0), label1: t('agel', { a: rety - S.birthYear }), label2: (lastPen.owner ? lastPen.owner + ' ' : '') + t('agel', { a: lastPen.age }) }
     : null;
   $('chart').innerHTML = chartSvg({ pts: r.pts, res: r.res, free: cache.free ?? [], sel: k, yearTicks, band });
 
@@ -710,7 +734,7 @@ function retView(goals: Goal[], r: SimResult, fm: FreeMoney): void {
     const ym = (y: number, m0: number) => new Date(y, m0, 1).toLocaleDateString(locale(), { month: 'short', year: 'numeric' });
     body = row(t('retStart'), `${ym(g.year, 0)} · ${t('agel', { a: age })}`)
       + row(t('retEnd'), ym(g.endYear ?? g.year, 11))
-      + row(t('retPen'), `${ym(S.birthYear + S.pensionStartAge, 0)} · ${t('agel', { a: S.pensionStartAge })}`)
+      + penDates().map((x) => row(t('retPen') + (x.owner ? ' · ' + esc(x.owner) : ''), `${ym(x.year, 0)} · ${t('agel', { a: x.age })}`)).join('')
       + row(t('dYears'), String(years))
       + row(t('dMonthly'), f(g.monthly ?? 0))
       + row(t('dTotal'), f(g.amount))
@@ -930,7 +954,7 @@ function holdingDetails(x: Slot): void {
   const withDeposits = real && (g === 'fund' || g === 'trading') && !!data.deposits;
   const target = real && g === 'stocks' ? grantTarget(h) : null;
   if (withDeposits) body += depositsSection(h, data.deposits!);
-  if (real && g === 'bank') body += valueSection(h);
+  if (real && (g === 'bank' || g === 'kids')) body += valueSection(h);
   if (target && data.grants) body += grantsSection(target, data.grants);
   else if (target) body += `<div class="dnote">${t('grNoTab')}</div>`;
   const sub = [ty(h.type), h.vendor, h.owner].filter(Boolean).map(esc).join(' · ');
@@ -938,14 +962,14 @@ function holdingDetails(x: Slot): void {
   openDialog(h.synthetic ? t('sre') : h.name, sub, body);
   if (!h.synthetic && h.row) $('hEdit').addEventListener('click', () => holdingForm(h));
   if (withDeposits) $('dpS').addEventListener('click', () => addDeposit(h));
-  if (real && g === 'bank') $('bvS').addEventListener('click', () => updateValue(h));
+  if (real && (g === 'bank' || g === 'kids')) $('bvS').addEventListener('click', () => updateValue(h));
   if (target && data.grants) $('grS').addEventListener('click', () => addGrant(h, target));
 }
 
 // ---------- edit holdings (SPEC 12.19) ----------
 
 const CURRENCIES = ['ILS', 'USD', 'EUR'];
-const GROUP_KEYS = ['', 'study_fund', 'fund', 'trading', 'bank', 'stocks'];
+const GROUP_KEYS = ['', 'study_fund', 'fund', 'trading', 'bank', 'stocks', 'kids'];
 const TAXES = ['none', 'capital_gain', 'income'];
 
 function fieldInput(f: Field, v: string, locked: boolean): string {
@@ -1210,7 +1234,7 @@ function pensionDetails(idx: number): void {
     const kEnd = bs.length - 1;
     const inf = (k: number) => (w.inflationOn ? Math.pow(1 + w.inflationRatePct / 100, k / 12) : 1);
     if (curK > 0 && curK < kEnd) body += sec(t('dAt', { d: dateAt(curK, 'long') })) + row(t('dBal'), f(bs[curK] / inf(curK)));
-    body += sec(t('dAtPen', { a: S.pensionStartAge })) + row(t('dBal'), f(bs[kEnd] / inf(kEnd))) + row(t('dMPen'), f(bs[kEnd] / fd.coefficient / inf(kEnd)));
+    body += sec(t('dAtPen', { a: S.birthYear != null ? pensionStart(fd, { birthYear: S.birthYear, pensionStartAge: S.pensionStartAge }).age : S.pensionStartAge })) + row(t('dBal'), f(bs[kEnd] / inf(kEnd))) + row(t('dMPen'), f(bs[kEnd] / fd.coefficient / inf(kEnd)));
   }
   body += `<div class="dnote">${t('dPenN')}</div>`;
   openDialog(fd.name, [ty('Pension'), fd.owner].filter(Boolean).map(esc).join(' · '), body);

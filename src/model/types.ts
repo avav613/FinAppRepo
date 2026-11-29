@@ -11,8 +11,8 @@ export const REINVEST_TYPE = 'Stock reinvestment';
 export const INVEST_TYPES = ['Study fund', 'Investment fund', 'Savings plan', 'Brokerage'];
 
 /** Sub-sections of the Holdings panel; each has its own actions in the holding popup. */
-export type HoldingGroup = 'study_fund' | 'fund' | 'trading' | 'bank' | 'stocks';
-export const GROUPS: HoldingGroup[] = ['study_fund', 'fund', 'trading', 'bank', 'stocks'];
+export type HoldingGroup = 'study_fund' | 'fund' | 'trading' | 'bank' | 'stocks' | 'kids';
+export const GROUPS: HoldingGroup[] = ['study_fund', 'fund', 'trading', 'bank', 'stocks', 'kids'];
 
 export interface Holding {
   /** The sheet's id (e.g. H9) and row, for deposits and writes. */
@@ -95,6 +95,10 @@ export interface PensionFund {
   returnPct: number;
   coefficient: number;
   stopsAtEarlyRetirement: boolean;
+  /** The owner's own birth year, pension age and credit points (SPEC 12.33); blank = from Settings. */
+  birthYear?: number;
+  pensionAge?: number;
+  creditPoints?: number;
   /** fund_number and expected_yearly_cost as typed (same formats as Holdings). */
   fundNumber?: string;
   expectedCost?: string;

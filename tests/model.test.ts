@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildParams, defaultWhatIf, goalStep, initialSlots, liquidPostTax, monthAt, parseGoals, parseHoldings,
-  parsePension, parseSettings, pensionTax, incomeTax, netReturn, projectPension, resolveGoals, retirementYear, run, simulate,
+  parsePension, parseSettings, pensionTax, incomeTax, lastPensionYear, pensionStart, groupOf, netReturn, projectPension, resolveGoals, retirementYear, run, simulate,
   stepOf, taxOf, today, type Goal, type Holding, type Params,
 } from '../src/model';
 import { goalsRows, holdingsRows, pensionRows, settingsRows } from './fixture';
@@ -218,6 +218,54 @@ describe('pension', () => {
     const byOwner = { P1: early.funds[0].monthly + early.funds[2].monthly, P2: early.funds[1].monthly };
     const net = Object.values(byOwner).reduce((a, m) => a + m - pensionTax(m, 67, 9430, 2.25), 0);
     expect(early.monthlyAfterTax).toBeCloseTo(net);
+  });
+});
+
+describe('per-person pension age (SPEC 12.33)', () => {
+  const rows = [
+    ['name', 'owner', 'current_amount_ILS', 'monthly_deposit_ILS', 'yearly_return_pct', 'conversion_coefficient', 'birth_year', 'pension_start_age', 'tax_credit_points'],
+    ['A', 'Alex', 400000, 0, 0, 200, 1988, 67, 2.25],
+    ['B', 'Sam', 400000, 0, 0, 200, 1987, 65, 2.75],
+    ['C', 'Sam', 100000, 0, 0, 200, '', '', ''],
+  ];
+  const base = {
+    start: START, birthYear: 1987, pensionStartAge: 65, depositGrowthPct: 0, exemptPct: 67, exemptCeiling: 9430,
+    creditPoints: 2.25, oldAgeAllowance: 0, allowance: 10000, retirementYear: null, inflationOn: true, inflationRate: 0.03,
+  };
+
+  it('reads the optional columns and works out each start', () => {
+    const f = parsePension(rows);
+    expect(f[0]).toMatchObject({ birthYear: 1988, pensionAge: 67, creditPoints: 2.25 });
+    expect(f[2].birthYear).toBeUndefined();
+    expect(pensionStart(f[0], base)).toEqual({ year: 2055, age: 67 });
+    expect(pensionStart(f[2], base)).toEqual({ year: 2052, age: 65 });
+    expect(lastPensionYear(f, base)).toBe(2055);
+  });
+
+  it('grows each fund to its own date and taxes each person with their own credit points', () => {
+    const f = parsePension(rows);
+    const r = projectPension(f, base);
+    expect(r.funds[0].kEnd).toBe(stepOf(START, 2055, 0));
+    expect(r.funds[1].kEnd).toBe(stepOf(START, 2052, 0));
+    expect(r.kEnd).toBe(stepOf(START, 2055, 0));
+    const inf = (k: number) => Math.pow(1.03, k / 12);
+    const alex = r.funds[0].monthly / inf(r.funds[0].kEnd);
+    const sam = (r.funds[1].monthly + r.funds[2].monthly) / inf(r.funds[1].kEnd);
+    const net = alex - pensionTax(alex, 67, 9430, 2.25) + sam - pensionTax(sam, 67, 9430, 2.75);
+    expect(r.monthlyAfterTax).toBeCloseTo(net, 6);
+    expect(r.monthlyPreTax).toBeCloseTo(alex + sam, 6);
+  });
+
+  it('pays the retirement allowance until the last pension starts', () => {
+    const g = [{ name: 'Early retirement', amount: 0, year: 0, month: 1, spend: true, retirement: true }];
+    const r = resolveGoals(g, { birthYear: 1987, retirementAge: 60, pensionStartAge: 65, allowance: 1000, lastPensionYear: 2055 }, START);
+    expect(r[0]).toMatchObject({ year: 2047, endYear: 2054 });
+    const same = resolveGoals(g, { birthYear: 1987, retirementAge: 60, pensionStartAge: 65, allowance: 1000 }, START);
+    expect(same[0].endYear).toBe(2051);
+  });
+
+  it('accepts the kids group', () => {
+    expect(groupOf('kids', 'Savings plan')).toBe('kids');
   });
 });
 

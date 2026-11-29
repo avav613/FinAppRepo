@@ -11,6 +11,8 @@ export const KEYS = {
   lang: P + 'lang',
   authMode: P + 'auth_mode',
   signedIn: P + 'signed_in',
+  /** Google access token and its expiry, kept up to its one hour so a reload needs no new sign-in. */
+  token: P + 'token',
   oauthState: P + 'oauth_state',
   checked: P + 'checked',
   /** Ask AI: the user's own Gemini key, privacy warning accepted, reminder count, reminder off. */

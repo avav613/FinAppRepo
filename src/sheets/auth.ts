@@ -63,16 +63,28 @@ export function redirectUri(): string {
 // ---------- token ----------
 
 export function getToken(now = Date.now()): Token | null {
-  return token && token.expiresAt - 60_000 > now ? token : null;
+  if (!token) {
+    try {
+      const t = JSON.parse(get(KEYS.token) || 'null') as Token | null;
+      if (t && typeof t.accessToken === 'string' && typeof t.expiresAt === 'number') token = t;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (token && token.expiresAt - 60_000 > now) return token;
+  if (token) forgetToken();
+  return null;
 }
 
 function keep(accessToken: string, expiresIn: number): void {
   token = { accessToken, expiresAt: Date.now() + (expiresIn || 3600) * 1000 };
   set(KEYS.signedIn, '1');
+  set(KEYS.token, JSON.stringify(token));
 }
 
 export function forgetToken(): void {
   token = null;
+  remove(KEYS.token);
 }
 
 /** Whether this phone has signed in before (not a secret; only decides which screen to show). */
@@ -82,7 +94,7 @@ export function wasSignedIn(): boolean {
 
 export async function signOut(): Promise<void> {
   const t = token;
-  token = null;
+  forgetToken();
   remove(KEYS.signedIn);
   if (t) {
     try {

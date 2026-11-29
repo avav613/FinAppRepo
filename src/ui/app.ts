@@ -128,6 +128,10 @@ function fillInputs(d: SheetData): void {
   set('ms', s.monthlySaving);
   set('fc', s.yearlyFreeCash);
   set('gr', s.yearlyGrantUSD);
+  // No employer shares and no yearly grant: hide the grant field and the unvested toggle.
+  const stocks = d.holdings.some((h) => h.type === 'Stocks' || h.type === 'Stocks (unvested)') || (s.yearlyGrantUSD ?? 0) > 0;
+  inp('gr').parentElement!.hidden = !stocks;
+  inp('uv').parentElement!.hidden = !stocks;
   set('ir', s.inflationRatePct);
   set('cg', s.capitalGainsTaxPct);
   set('it', s.incomeTaxPct);

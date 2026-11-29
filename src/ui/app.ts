@@ -22,7 +22,8 @@ import type { Checklist } from '../sheets/validate';
 import { AuthError } from '../sheets/auth';
 import { get, isChecked, KEYS, markChecked, nickOf, remove, saveSheet, set } from '../storage';
 import { chartSvg } from './chart';
-import { docsUrl, repoUrl } from '../docs';
+import { docsUrl, handoverText, repoUrl } from '../docs';
+import handoverMd from '../../HANDOVER.md?raw';
 import type { AiSnapshot } from '../ai/context';
 import guideEn from '../../docs/MANUAL.md?raw';
 import guideHe from '../../docs/MANUAL.he.md?raw';
@@ -1349,6 +1350,46 @@ export function showHelp(back?: () => void): void {
   if (back) $('abBack').addEventListener('click', back);
 }
 
+/**
+ * The handover file, to give to an AI assistant: it's built into the app, so it can be copied,
+ * shared as a file (the phone's share sheet) or downloaded, with nothing to fetch.
+ */
+function showHandover(back: () => void): void {
+  const text = handoverText(handoverMd);
+  const file = new File([text], 'HANDOVER.md', { type: 'text/markdown' });
+  const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+  openDialog(t('hoT'), t('hoSize', { k: Math.round(text.length / 1024) }),
+    `<div class="dnote" style="color:var(--tx)">${t('hoN')}</div>`
+    + `<div class="hobtns"><button type="button" id="hoCopy">${t('hoCopy')}</button>`
+    + (canShare ? `<button type="button" class="s" id="hoShare">${t('hoShare')}</button>` : '')
+    + `<button type="button" class="s" id="hoDl">${t('hoDl')}</button></div>`
+    + `<div class="dnote" id="hoMsg" aria-live="polite"></div>`
+    + `<button type="button" class="s abback" id="abBack">‹ ${t('abT')}</button>`);
+  $('abBack').addEventListener('click', back);
+  $('hoCopy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      $('hoMsg').textContent = t('hoCopied');
+    } catch {
+      $('hoMsg').textContent = t('hoCopyFail');
+    }
+  });
+  if (canShare)
+    $('hoShare').addEventListener('click', () => {
+      // Cancelling the share sheet rejects; that's not an error worth showing.
+      navigator.share({ files: [file], title: 'HANDOVER.md' }).catch(() => undefined);
+    });
+  $('hoDl').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = 'HANDOVER.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  });
+}
+
 /** One entry of the About menu: a document, an action, or a link. */
 interface AboutItem {
   icon: string;
@@ -1372,7 +1413,7 @@ export function showAbout(o: { feedback: string | null; version: string }): void
     { icon: '📖', title: 'abGuide', sub: 'abGuideS', more: 'abGuideM', href: docsUrl(he ? 'MANUAL.he.md' : 'MANUAL.md') },
     { icon: '🧾', title: 'abTax', sub: 'abTaxS', more: 'abTaxM', href: docsUrl(he ? 'TAXES.he.md' : 'TAXES.md') },
     { icon: '📘', title: 'abReadme', sub: 'abReadmeS', more: 'abReadmeM', href: repoUrl(he ? 'README.he.md' : 'README.md') },
-    { icon: '🤝', title: 'abHand', sub: 'abHandS', more: 'abHandM', href: repoUrl('HANDOVER.md') },
+    { icon: '🤝', title: 'abHand', sub: 'abHandS', more: 'abHandM', run: () => showHandover(again) },
     { icon: '📐', title: 'abSpec', sub: 'abSpecS', more: 'abSpecM', href: docsUrl('SPEC.md') },
     { icon: '✉️', title: 'abFb', sub: 'abFbS', more: 'abFbM', href: o.feedback },
   ];

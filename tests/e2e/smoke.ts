@@ -3,6 +3,7 @@
 // (redirect method) hand back a fake token, and the Sheets API is served from
 // the fictional fixture. Run: npx tsx tests/e2e/smoke.ts [url] [outDir]
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { goalsRows, holdingsRows, pensionRows, settingsRows } from '../fixture';
 import { T } from '../../src/ui/i18n';
 // Resolved with require so a globally installed Playwright works too (set NODE_PATH).
@@ -188,10 +189,23 @@ const FAKE_GIS = `window.google={accounts:{oauth2:{initTokenClient:function(c){r
   ok(await page.isVisible('#aboutBtn') && !(await page.$('#fbBtn2')) && !(await page.$('#fbBtn')) && !(await page.$('#helpBtn')), 'the About button is on the setup screen; the old feedback and help buttons are gone');
   await page.click('#aboutBtn');
   const abItems = await page.$$eval('#dlgB .abmain b', (e) => e.map((x) => x.textContent));
-  ok((await txt('#dlgT')) === 'About' && abItems.join('|') === 'How it works|Send feedback' && (await txt('#dlgB')).includes('Links to the guides appear in the published app'), 'About lists How it works and feedback (the guides link only on GitHub Pages): ' + abItems.join('|'));
+  ok((await txt('#dlgT')) === 'About' && abItems.join('|') === 'How it works|Handover|Send feedback' && (await txt('#dlgB')).includes('Links to the guides appear in the published app'), 'About lists How it works, the handover file and feedback (the guides link only on GitHub Pages): ' + abItems.join('|'));
   await page.click('#dlgB [data-abq="0"]');
   ok(await page.isVisible('#abm0') && (await txt('#abm0')).includes('A short explanation inside the app'), 'each entry has a 🤔 that shows more about it');
   await page.screenshot({ path: OUT + '/popup-about.png' });
+  // The handover file is in the app itself: copy it or download it, nothing to fetch.
+  await page.click('#dlgB button.abmain:has-text("Handover")');
+  ok((await txt('#dlgT')) === 'Handover file' && /HANDOVER\.md · \d+ KB · in English/.test(await txt('#dlgB .dsub')), 'Handover opens the file window: ' + (await txt('#dlgB .dsub')));
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.click('#hoCopy');
+  await page.waitForFunction(() => document.getElementById('hoMsg')!.textContent!.startsWith('Copied'));
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  ok(copied.startsWith('# Handover: start your own copy of Finance Planner') && copied.includes('For the AI assistant reading this first'), 'Copy puts the whole handover file on the clipboard (' + copied.length + ' characters)');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#hoDl')]);
+  const dlPath = await dl.path();
+  ok(dl.suggestedFilename() === 'HANDOVER.md' && !!dlPath && readFileSync(dlPath, 'utf8') === copied, 'Download saves the same text as HANDOVER.md');
+  await page.screenshot({ path: OUT + '/popup-handover.png' });
+  await page.click('#abBack');
   await page.click('#dlgB button.abmain[data-ab="0"]');
   ok(!(await page.isVisible('#aiBtn')), 'no Ask AI button on setup screens');
   ok((await txt('#dlgT')) === 'How it works' && /Settings:.*save each month and each year/.test(await txt('#dlgB')) && /Holdings:/.test(await txt('#dlgB')) && /Goals:/.test(await txt('#dlgB')) && /Free money:/.test(await txt('#dlgB')), 'How it works explains what to fill in and what you get, on the first screen');

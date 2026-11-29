@@ -2,7 +2,7 @@
 
 > **For the AI assistant reading this first:** this file is your briefing. A person has given you this repository as a starting point for *their own* version of the app. Read this file completely. Then read `docs/SPEC.md`, `docs/PLAN.md`, `docs/TAXES.md` and `CLAUDE.md` before changing anything. Follow the rules in section 6. Confirm with the person before any step that affects GitHub, Google Cloud or their sheet.
 
-> **For the person:** paste this whole file (or its link) as the first message of your AI coding session, and say what you want to change.
+> **For the person:** paste this whole file (or its link) as the first message of your AI coding session, and say what you want to change. In the app it's under **ℹ️ About → 🤝 Handover**: copy it, share it as a file, or download it.
 
 ---
 
